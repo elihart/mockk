@@ -296,20 +296,27 @@ open class MockKStub(
     }
 
     override fun clear(options: MockKGateway.ClearOptions) {
-        if (options.answers) {
+        // Skip clear() on already-empty collections. Most short-lived mocks never populate
+        // answers, childs, verifiedCalls, or exclusions; entering .clear() on each of them takes
+        // synchronized-wrapper locks even when there is nothing to remove.
+        if (options.answers && this.answers.isNotEmpty()) {
             this.answers.clear()
         }
         if (options.recordedCalls) {
-            this.recordedCalls.clear()
-            this.recordedCallsByMethod.clear()
+            if (this.recordedCalls.isNotEmpty()) {
+                this.recordedCalls.clear()
+            }
+            if (this.recordedCallsByMethod.isNotEmpty()) {
+                this.recordedCallsByMethod.clear()
+            }
         }
-        if (options.childMocks) {
+        if (options.childMocks && this.childs.isNotEmpty()) {
             this.childs.clear()
         }
-        if (options.verificationMarks) {
+        if (options.verificationMarks && this.verifiedCalls.isNotEmpty()) {
             this.verifiedCalls.clear()
         }
-        if (options.exclusionRules) {
+        if (options.exclusionRules && this.exclusions.isNotEmpty()) {
             this.exclusions.clear()
         }
     }
