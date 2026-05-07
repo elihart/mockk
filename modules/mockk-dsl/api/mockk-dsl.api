@@ -659,6 +659,7 @@ public final class io/mockk/MockKException : java/lang/RuntimeException {
 
 public abstract interface class io/mockk/MockKGateway {
 	public static final field Companion Lio/mockk/MockKGateway$Companion;
+	public abstract fun clearAllMocks (Lio/mockk/MockKGateway$ClearOptions;ZZZZZ)V
 	public abstract fun getCallRecorder ()Lio/mockk/MockKGateway$CallRecorder;
 	public abstract fun getClearer ()Lio/mockk/MockKGateway$Clearer;
 	public abstract fun getConstructorMockFactory ()Lio/mockk/MockKGateway$ConstructorMockFactory;
@@ -747,6 +748,10 @@ public abstract interface class io/mockk/MockKGateway$ConstructorMockFactory {
 
 public final class io/mockk/MockKGateway$ConstructorMockFactory$DefaultImpls {
 	public static synthetic fun mockPlaceholder$default (Lio/mockk/MockKGateway$ConstructorMockFactory;Lkotlin/reflect/KClass;[Lio/mockk/Matcher;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public final class io/mockk/MockKGateway$DefaultImpls {
+	public static fun clearAllMocks (Lio/mockk/MockKGateway;Lio/mockk/MockKGateway$ClearOptions;ZZZZZ)V
 }
 
 public abstract interface class io/mockk/MockKGateway$Excluder {

@@ -108,6 +108,7 @@ public final class io/mockk/impl/InternalPlatform {
 public final class io/mockk/impl/JvmMockKGateway : io/mockk/MockKGateway {
 	public static final field Companion Lio/mockk/impl/JvmMockKGateway$Companion;
 	public fun <init> ()V
+	public fun clearAllMocks (Lio/mockk/MockKGateway$ClearOptions;ZZZZZ)V
 	public final fun getAnyValueGeneratorProvider ()Lkotlin/jvm/functions/Function0;
 	public fun getCallRecorder ()Lio/mockk/MockKGateway$CallRecorder;
 	public final fun getCallRecorderFactories ()Lio/mockk/impl/recording/CallRecorderFactories;

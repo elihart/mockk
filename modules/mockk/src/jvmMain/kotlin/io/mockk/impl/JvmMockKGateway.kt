@@ -146,6 +146,23 @@ class JvmMockKGateway : MockKGateway {
             constructorMockFactory.isMock(it)
         }
 
+    // Every factory here is wired against the same `stubRepo`, so each of their `clearAll`
+    // bodies walks the same repository and calls Stub.clear(options) on the same entries. A
+    // single walk clears the whole shared repository; the per-type flags only decide whether
+    // to walk at all.
+    override fun clearAllMocks(
+        options: MockKGateway.ClearOptions,
+        regularMocks: Boolean,
+        objectMocks: Boolean,
+        staticMocks: Boolean,
+        constructorMocks: Boolean,
+        currentThreadOnly: Boolean,
+    ) {
+        if (regularMocks || objectMocks || staticMocks || constructorMocks) {
+            clearer.clearAll(options, currentThreadOnly)
+        }
+    }
+
     override fun verifier(params: VerificationParameters): CallVerifier {
         val verifier =
             when (params.ordering) {

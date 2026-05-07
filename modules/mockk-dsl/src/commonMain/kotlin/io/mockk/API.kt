@@ -650,20 +650,14 @@ object MockKDsl {
                 verificationMarks,
                 exclusionRules,
             )
-        val implementation = MockKGateway.implementation()
-
-        if (regularMocks) {
-            implementation.clearer.clearAll(options, currentThreadOnly)
-        }
-        if (objectMocks) {
-            implementation.objectMockFactory.clearAll(options, currentThreadOnly)
-        }
-        if (staticMocks) {
-            implementation.staticMockFactory.clearAll(options, currentThreadOnly)
-        }
-        if (constructorMocks) {
-            implementation.constructorMockFactory.clearAll(options, currentThreadOnly)
-        }
+        MockKGateway.implementation().clearAllMocks(
+            options = options,
+            regularMocks = regularMocks,
+            objectMocks = objectMocks,
+            staticMocks = staticMocks,
+            constructorMocks = constructorMocks,
+            currentThreadOnly = currentThreadOnly,
+        )
     }
 
     inline fun internalClearMemory() {

@@ -22,6 +22,37 @@ interface MockKGateway {
 
     fun verifier(params: VerificationParameters): CallVerifier
 
+    /**
+     * Clears all mocks selected by the per-type flags.
+     *
+     * The default implementation fans out to [clearer] and the three type-specific factories,
+     * matching the pre-existing body of [io.mockk.MockKDsl.internalClearAllMocks]. A gateway whose
+     * per-type factories all walk the same stub repository (as is the case for the JVM and JS
+     * gateways) should override this to walk the repository once — [io.mockk.impl.stub.Stub.clear]
+     * is idempotent in [ClearOptions], so N identical walks produce the same post-state as one.
+     */
+    fun clearAllMocks(
+        options: ClearOptions,
+        regularMocks: Boolean,
+        objectMocks: Boolean,
+        staticMocks: Boolean,
+        constructorMocks: Boolean,
+        currentThreadOnly: Boolean,
+    ) {
+        if (regularMocks) {
+            clearer.clearAll(options, currentThreadOnly)
+        }
+        if (objectMocks) {
+            objectMockFactory.clearAll(options, currentThreadOnly)
+        }
+        if (staticMocks) {
+            staticMockFactory.clearAll(options, currentThreadOnly)
+        }
+        if (constructorMocks) {
+            constructorMockFactory.clearAll(options, currentThreadOnly)
+        }
+    }
+
     data class ClearOptions(
         val answers: Boolean,
         val recordedCalls: Boolean,

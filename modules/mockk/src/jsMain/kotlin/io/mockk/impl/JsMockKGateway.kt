@@ -50,6 +50,22 @@ class JsMockKGateway : MockKGateway {
 
     override val mockTypeChecker = CommonMockTypeChecker(stubRepo) { false }
 
+    // The static / object / constructor factories throw on access here; the default fan-out
+    // would throw for any call with the default clearAllMocks() arguments. The JS gateway
+    // only has one stub repository anyway, so a single clearer.clearAll() suffices.
+    override fun clearAllMocks(
+        options: ClearOptions,
+        regularMocks: Boolean,
+        objectMocks: Boolean,
+        staticMocks: Boolean,
+        constructorMocks: Boolean,
+        currentThreadOnly: Boolean,
+    ) {
+        if (regularMocks || objectMocks || staticMocks || constructorMocks) {
+            clearer.clearAll(options, currentThreadOnly)
+        }
+    }
+
     override fun verifier(params: VerificationParameters): CallVerifier {
         val ordering = params.ordering
 
