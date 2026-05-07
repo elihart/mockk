@@ -29,133 +29,181 @@ class JvmMockKAgentFactory : MockKAgentFactory {
     private lateinit var jvmConstructorProxyMaker: MockKConstructorProxyMaker
 
     override fun init(logFactory: MockKAgentLogFactory) {
-        log = logFactory.logger(JvmMockKAgentFactory::class.java)
-
-        val loader =
-            BootJarLoader(
-                logFactory.logger(BootJarLoader::class.java),
-            )
-
-        val jvmInstrumentation = initInstrumentation(loader)
-
-        class Initializer {
-            fun preload() {
-                listOf(
-                    "java.lang.WeakPairMap\$Pair\$Weak",
-                    "java.lang.WeakPairMap\$Pair\$Lookup",
-                    "java.lang.WeakPairMap",
-                    "java.lang.WeakPairMap\$WeakRefPeer",
-                    "java.lang.WeakPairMap\$Pair",
-                    "java.lang.WeakPairMap\$Pair\$Weak\$1",
-                ).forEach {
-                    try {
-                        Class.forName(it, false, null)
-                    } catch (ignored: ClassNotFoundException) {
-                        // skip
-                    }
-                }
-            }
-
-            fun init() {
-                preload()
-
-                val byteBuddy =
-                    ByteBuddy()
-                        .with(TypeValidation.DISABLED)
-                        .with(MockKSubclassNamingStrategy())
-
-                jvmInstantiator =
-                    ObjenesisInstantiator(
-                        logFactory.logger(ObjenesisInstantiator::class.java),
-                        byteBuddy,
-                    )
-
-                val handlers = MockHandlerMap.create(jvmInstrumentation != null)
-                val staticHandlers = MockHandlerMap.create(jvmInstrumentation != null)
-                val constructorHandlers = MockHandlerMap.create(jvmInstrumentation != null)
-
-                val specMap = ClassTransformationSpecMap()
-
-                val inliner =
-                    jvmInstrumentation?.let {
-                        it.addTransformer(
-                            InliningClassTransformer(
-                                logFactory.logger(InliningClassTransformer::class.java),
-                                specMap,
-                                handlers,
-                                staticHandlers,
-                                constructorHandlers,
-                                byteBuddy,
-                            ),
-                            true,
-                        )
-
-                        JvmInlineInstrumentation(
-                            logFactory.logger(JvmInlineInstrumentation::class.java),
-                            specMap,
-                            jvmInstrumentation,
-                        )
-                    }
-
-                val subclasser =
-                    SubclassInstrumentation(
-                        logFactory.logger(SubclassInstrumentation::class.java),
-                        handlers,
-                        byteBuddy,
-                    )
-
-                jvmProxyMaker =
-                    ProxyMaker(
-                        logFactory.logger(ProxyMaker::class.java),
-                        inliner,
-                        subclasser,
-                        jvmInstantiator,
-                        handlers,
-                    )
-
-                jvmStaticProxyMaker =
-                    StaticProxyMaker(
-                        logFactory.logger(StaticProxyMaker::class.java),
-                        inliner,
-                        staticHandlers,
-                    )
-
-                jvmConstructorProxyMaker =
-                    ConstructorProxyMaker(
-                        logFactory.logger(ConstructorProxyMaker::class.java),
-                        inliner,
-                        constructorHandlers,
-                    )
-            }
-        }
-        Initializer().init()
-    }
-
-    private fun initInstrumentation(loader: BootJarLoader): Instrumentation? {
-        val instrumentation: Instrumentation? = ByteBuddyAgent.install()
-
-        if (instrumentation == null) {
-            log.debug(
-                "Can't install ByteBuddy agent.\n" +
-                    "Try running VM with MockK Java Agent\n" +
-                    "i.e. with -javaagent:mockk-agent.jar option.",
-            )
-            return null
-        }
-
-        log.trace("Byte buddy agent installed")
-        if (!loader.loadBootJar(instrumentation)) {
-            log.trace("Can't inject boot jar.")
-            return null
-        }
-
-        return instrumentation
+        // Build the JVM-wide MockK proxy state exactly once, then copy references into
+        // this instance's fields. Every JvmMockKAgentFactory instance — regardless of which
+        // ClassLoader's gateway constructed it — shares the SAME makers, instantiator,
+        // handler maps, and InliningClassTransformer registration.
+        //
+        // Why this must be JVM-wide:
+        //   A Gradle test worker JVM can load `io.mockk.impl.JvmMockKGateway` from multiple
+        //   ClassLoaders (AppClassLoader for plain JUnit + an SdkSandboxClassLoader per
+        //   Robolectric Sandbox). If each gateway registered its own InliningClassTransformer
+        //   on the JVM-global Instrumentation, every retransformClasses(...) call would run
+        //   the whole chain, and the last @OnMethodExit advice in the chain would overwrite
+        //   the dispatch decision of earlier ones — routing static-mock dispatch through the
+        //   wrong factory's staticHandlers map. Sharing one transformer + one handlers map
+        //   eliminates the chain entirely.
+        //
+        // Why JVM-wide sharing is safe:
+        //   `io.mockk.proxy.*` is parent-loaded under Robolectric (AndroidConfigurer.configure
+        //   adds `doNotAcquirePackage("io.mockk.proxy.")` by default), so the
+        //   Class<JvmMockKAgentFactory> object is already JVM-wide and a static field on it
+        //   is reachable from every gateway that resolves the plugin via `loadPlugin(...)`.
+        val state = sharedState(logFactory)
+        log = state.log
+        jvmInstantiator = state.instantiator
+        jvmProxyMaker = state.proxyMaker
+        jvmStaticProxyMaker = state.staticProxyMaker
+        jvmConstructorProxyMaker = state.constructorProxyMaker
     }
 
     override val instantiator get() = jvmInstantiator
     override val proxyMaker get() = jvmProxyMaker
     override val staticProxyMaker get() = jvmStaticProxyMaker
     override val constructorProxyMaker get() = jvmConstructorProxyMaker
+
+    private class SharedState(
+        val log: MockKAgentLogger,
+        val instantiator: ObjenesisInstantiator,
+        val proxyMaker: MockKProxyMaker,
+        val staticProxyMaker: MockKStaticProxyMaker,
+        val constructorProxyMaker: MockKConstructorProxyMaker,
+    )
+
+    companion object {
+        @Volatile
+        private var sharedStateInstance: SharedState? = null
+
+        private val sharedStateLock = Any()
+
+        private fun sharedState(logFactory: MockKAgentLogFactory): SharedState {
+            sharedStateInstance?.let { return it }
+            return synchronized(sharedStateLock) {
+                sharedStateInstance ?: buildSharedState(logFactory).also { sharedStateInstance = it }
+            }
+        }
+
+        private fun buildSharedState(logFactory: MockKAgentLogFactory): SharedState {
+            val log = logFactory.logger(JvmMockKAgentFactory::class.java)
+
+            val loader = BootJarLoader(logFactory.logger(BootJarLoader::class.java))
+            val jvmInstrumentation = initInstrumentation(loader, log)
+
+            listOf(
+                "java.lang.WeakPairMap\$Pair\$Weak",
+                "java.lang.WeakPairMap\$Pair\$Lookup",
+                "java.lang.WeakPairMap",
+                "java.lang.WeakPairMap\$WeakRefPeer",
+                "java.lang.WeakPairMap\$Pair",
+                "java.lang.WeakPairMap\$Pair\$Weak\$1",
+            ).forEach {
+                try {
+                    Class.forName(it, false, null)
+                } catch (ignored: ClassNotFoundException) {
+                    // skip
+                }
+            }
+
+            val byteBuddy =
+                ByteBuddy()
+                    .with(TypeValidation.DISABLED)
+                    .with(MockKSubclassNamingStrategy())
+
+            val instantiator =
+                ObjenesisInstantiator(
+                    logFactory.logger(ObjenesisInstantiator::class.java),
+                    byteBuddy,
+                )
+
+            val handlers = MockHandlerMap.create(jvmInstrumentation != null)
+            val staticHandlers = MockHandlerMap.create(jvmInstrumentation != null)
+            val constructorHandlers = MockHandlerMap.create(jvmInstrumentation != null)
+
+            val specMap = ClassTransformationSpecMap()
+
+            val inliner =
+                jvmInstrumentation?.let {
+                    it.addTransformer(
+                        InliningClassTransformer(
+                            logFactory.logger(InliningClassTransformer::class.java),
+                            specMap,
+                            handlers,
+                            staticHandlers,
+                            constructorHandlers,
+                            byteBuddy,
+                        ),
+                        true,
+                    )
+                    JvmInlineInstrumentation(
+                        logFactory.logger(JvmInlineInstrumentation::class.java),
+                        specMap,
+                        jvmInstrumentation,
+                    )
+                }
+
+            val subclasser =
+                SubclassInstrumentation(
+                    logFactory.logger(SubclassInstrumentation::class.java),
+                    handlers,
+                    byteBuddy,
+                )
+
+            val proxyMaker =
+                ProxyMaker(
+                    logFactory.logger(ProxyMaker::class.java),
+                    inliner,
+                    subclasser,
+                    instantiator,
+                    handlers,
+                )
+
+            val staticProxyMaker =
+                StaticProxyMaker(
+                    logFactory.logger(StaticProxyMaker::class.java),
+                    inliner,
+                    staticHandlers,
+                )
+
+            val constructorProxyMaker =
+                ConstructorProxyMaker(
+                    logFactory.logger(ConstructorProxyMaker::class.java),
+                    inliner,
+                    constructorHandlers,
+                )
+
+            return SharedState(
+                log = log,
+                instantiator = instantiator,
+                proxyMaker = proxyMaker,
+                staticProxyMaker = staticProxyMaker,
+                constructorProxyMaker = constructorProxyMaker,
+            )
+        }
+
+        private fun initInstrumentation(
+            loader: BootJarLoader,
+            log: MockKAgentLogger,
+        ): Instrumentation? {
+            val instrumentation: Instrumentation? = ByteBuddyAgent.install()
+
+            if (instrumentation == null) {
+                log.debug(
+                    "Can't install ByteBuddy agent.\n" +
+                        "Try running VM with MockK Java Agent\n" +
+                        "i.e. with -javaagent:mockk-agent.jar option.",
+                )
+                return null
+            }
+
+            log.trace("Byte buddy agent installed")
+            if (!loader.loadBootJar(instrumentation)) {
+                log.trace("Can't inject boot jar.")
+                return null
+            }
+
+            return instrumentation
+        }
+    }
 }
 
 internal class MockKSubclassNamingStrategy : NamingStrategy.AbstractBase() {
