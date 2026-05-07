@@ -126,13 +126,24 @@ object JvmMockFactoryHelper {
     }
 
     private fun Method.isKotlinInline(): Boolean {
+        // Inline-ness is a static property of the method's Kotlin metadata and never changes at
+        // runtime, so it is safe to memoize by Method identity. Mirrors the `cache` pattern used
+        // for toDescription() below; every invocation of mockHandler resolves isKotlinInline on
+        // the proxied method, so caching eliminates a hot kotlin-reflect call.
+        isKotlinInlineCache[this]?.let { return it }
+        val result = computeIsKotlinInline()
+        isKotlinInlineCache[this] = result
+        return result
+    }
+
+    private fun Method.computeIsKotlinInline(): Boolean {
         try {
             val kotlinFunction = this.kotlinFunction
             if (kotlinFunction != null && kotlinFunction.isInline) return true
         } catch (_: KotlinReflectionInternalError) {
-            null // fall back to annotation check
+            // fall back to annotation check below
         } catch (_: UnsupportedOperationException) {
-            null // fall back to annotation check
+            // fall back to annotation check below
         }
 
         return this.declaredAnnotations.any { ann ->
@@ -255,4 +266,6 @@ object JvmMockFactoryHelper {
     fun Method.isEquals() = name == "equals" && parameterTypes.size == 1 && parameterTypes[0] === Object::class.java
 
     val cache = InternalPlatform.weakMap<Method, MethodDescription>()
+
+    private val isKotlinInlineCache = InternalPlatform.weakMap<Method, Boolean>()
 }
