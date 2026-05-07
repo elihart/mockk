@@ -36,7 +36,7 @@ class StubRepositoryTest {
 
         clearAllStubsFromMemory()
 
-        assertTrue(getStubList().isEmpty())
+        assertTrue(getStubList().none())
     }
 
     @Test
@@ -54,10 +54,10 @@ class StubRepositoryTest {
         serviceMocks.forEach { svc ->
             assertFailsWith<MockKException> { svc.compute(0) }
         }
-        assertTrue(getStubList().isNotEmpty())
+        assertTrue(getStubList().any())
     }
 
-    private fun getStubList(): List<Any> =
+    private fun getStubList(): Iterable<Any> =
         (MockKGateway.implementation().objectMockFactory as JvmObjectMockFactory)
             .stubRepository.allStubs
 }

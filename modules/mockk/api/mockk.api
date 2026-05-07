@@ -1083,7 +1083,7 @@ public final class io/mockk/impl/stub/StubRepository {
 	public fun <init> (Lio/mockk/impl/log/SafeToString;)V
 	public final fun add (Ljava/lang/Object;Lio/mockk/impl/stub/Stub;)V
 	public final fun get (Ljava/lang/Object;)Lio/mockk/impl/stub/Stub;
-	public final fun getAllStubs ()Ljava/util/List;
+	public final fun getAllStubs ()Ljava/lang/Iterable;
 	public final fun getSafeToString ()Lio/mockk/impl/log/SafeToString;
 	public final fun notifyCallRecorded (Lio/mockk/impl/stub/MockKStub;)V
 	public final fun openRecordCallAwaitSession (Ljava/util/List;J)Lio/mockk/impl/MultiNotifier$Session;
