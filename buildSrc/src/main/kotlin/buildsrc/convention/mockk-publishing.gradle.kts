@@ -52,6 +52,27 @@ publishing {
             maven {
                 url = layout.buildDirectory.dir("staging-deploy").get().asFile.toURI()
             }
+            maven {
+                // Creates `publishAllPublicationsToAirbnbArtifactoryRepository`.
+                // Uses the airbnb snapshots repo when the version ends in `-SNAPSHOT`, else the
+                // releases repo. Credentials come from Gradle properties
+                // `ARTIFACTORY_USERNAME` / `ARTIFACTORY_PASSWORD` (typically provided via
+                // ~/.gradle/gradle.properties on local machines, or CI env vars).
+                name = "airbnbArtifactory"
+                val snapshot = project.version.toString().endsWith("-SNAPSHOT")
+                url =
+                    uri(
+                        if (snapshot) {
+                            "https://artifactory.d.musta.ch/artifactory/maven-airbnb-snapshots"
+                        } else {
+                            "https://artifactory.d.musta.ch/artifactory/maven-airbnb-releases"
+                        },
+                    )
+                credentials {
+                    username = providers.gradleProperty("ARTIFACTORY_USERNAME").orNull
+                    password = providers.gradleProperty("ARTIFACTORY_PASSWORD").orNull
+                }
+            }
         }
     }
 }
