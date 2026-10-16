@@ -1,0 +1,125 @@
+{
+  "baseRevision": "ae6acb84c5adbc5e02200e6dcd59ec07f660bcf9",
+  "candidateReviewBase": "c6e1c7bee6e15637e35bc7c7565607eddc719292",
+  "loaderPath": "modules/mockk-core/src/commonMain/kotlin/io/mockk/core/config/UnifiedPropertiesLoader.kt",
+  "variants": {
+    "upstream": {
+      "sourceRevision": "ae6acb84c5adbc5e02200e6dcd59ec07f660bcf9",
+      "sha256": "79aaab69c95b7fa1f5fe43b1ccb5e5eb5a9be92bbeeead86e8ca403af489a573"
+    },
+    "snapshot": {
+      "sourceRevision": "8bb91753eea0ea1cc3e6301cec89f25ca013d568",
+      "sha256": "a124e36e4faca15c16bcb92499e3cfa6db58ee314885b21e5a7bbbd4f2820100"
+    },
+    "airbnb": {
+      "sourceRevision": "d2b9276c3726a22997f88044c45309ab4a9c3107",
+      "sha256": "b39b68954f192bd43e0cc14b7ee48655f9d32aab3457ed91b3f84d3bab769253",
+      "publicForkLoaderSha256": "b39b68954f192bd43e0cc14b7ee48655f9d32aab3457ed91b3f84d3bab769253"
+    }
+  },
+  "fixtureSources": {
+    "ClasspathConfigurationBenchmark.java": {
+      "sourceRevision": "8bb91753eea0ea1cc3e6301cec89f25ca013d568",
+      "sourcePath": "test-modules/performance-tests/src/main/java/io/mockk/performance/ClasspathConfigurationBenchmark.java",
+      "sha256": "24d30512f155e7fb454e27b216a59f90303c1da719fad64c7e2f7670bbcf1cde"
+    },
+    "ColdConfigurationBenchmark.java": {
+      "sourceRevision": "8bb91753eea0ea1cc3e6301cec89f25ca013d568",
+      "sourcePath": "test-modules/performance-tests/src/main/java/io/mockk/performance/ColdConfigurationBenchmark.java",
+      "sha256": "7752d6e45151f06979115e3d8d3b14717962702d0abd3a544cd51b6308839dc0"
+    },
+    "ConfigurationClasspathFixture.java": {
+      "sourceRevision": "8bb91753eea0ea1cc3e6301cec89f25ca013d568",
+      "sourcePath": "test-modules/performance-tests/src/main/java/io/mockk/performance/ConfigurationClasspathFixture.java",
+      "sha256": "eadc499b686f0ddc32e0db7a5fcae827abbca3598030c873050d28e92414f75d"
+    }
+  },
+  "historicalResults": {
+    "upstream": {
+      "warm": {
+        "originalSha256": "02f790d22b22213a9be0280b7c3222037365a8c4d5405e25c4b788c3dac8ea34",
+        "publicSha256": "9522f8caf98bfee59c8f2ce79045bcbfe55bf864cea788aff79250d51dd8a688",
+        "metadataRedaction": "jvm executable path only",
+        "selection": "ClasspathConfigurationBenchmark cases only; changed in-memory-stream research cases omitted"
+      },
+      "shared": {
+        "originalSha256": "29597b0a67e8ab479a849ecc137392bff489071594bf15d2f34e909715eefc51",
+        "publicSha256": "8887e772765ce81bd0768cd21c23d17f28f4482f81a40e01a4a1997b5182bd5c",
+        "metadataRedaction": "jvm executable path only"
+      },
+      "cold": {
+        "originalSha256": "2d2bc667cab9d07233c59e31322fb3222863454a9647cbaf73144107fe9d4da8",
+        "publicSha256": "566287f9ccaf3a0d8dfc086ac3c248703fcce8d28170b95276908270f0cd0de8",
+        "metadataRedaction": "jvm executable path only"
+      }
+    },
+    "snapshot": {
+      "warm": {
+        "originalSha256": "746426f61cfecd081458e1bd4bcbb1d37141ef18776c1d1e1047e8fd007d61d9",
+        "publicSha256": "7bf3efbf1e54bcab380a7e810be8fbdab738768345ce911d0ea3e8eb3b5eb104",
+        "metadataRedaction": "jvm executable path only",
+        "selection": "ClasspathConfigurationBenchmark cases only; changed in-memory-stream research cases omitted"
+      },
+      "shared": {
+        "originalSha256": "ab89f1d234c5267e44070d856a339384e4ebbe9f2f7057f2cb266dc37f620249",
+        "publicSha256": "8973bed9273cd471fa75c5dabc199bcf699eb63b4ce22e420eefe4279b8de4e2",
+        "metadataRedaction": "jvm executable path only"
+      },
+      "cold": {
+        "originalSha256": "8321939b0b9cdec3df71f7242d812506d25c0eed6a32f04fdbc168e31f4bdf12",
+        "publicSha256": "7b47b53f24dbf0e68cfc691de0175908a3d24b30f1d588fea88b31318c9c9375",
+        "metadataRedaction": "jvm executable path only"
+      }
+    },
+    "airbnb": {
+      "warm": {
+        "originalSha256": "791e7b75bde4041263d34aa75f2f773e745459a332395a65d82c2c3d100689b4",
+        "publicSha256": "52e040ab2bd8483582763b7a833e63869fd08e47210a249c4bbe287d15167664",
+        "metadataRedaction": "jvm executable path only",
+        "selection": "ClasspathConfigurationBenchmark cases only; changed in-memory-stream research cases omitted"
+      },
+      "shared": {
+        "originalSha256": "da8688260bdbd9c60313f736d074e459051e4371e122b171cb7ddc497e0ab170",
+        "publicSha256": "bb34bedde7e85412427820187c65214038cc9428fd0d46664bc2e1552fe65524",
+        "metadataRedaction": "jvm executable path only"
+      },
+      "cold": {
+        "originalSha256": "c33bab52f521f35ff878b0d01fcffd4dbc1389194aa1c3d97c25a0b60f3ee9e7",
+        "publicSha256": "be47173d4c37dd2167d0523097afc623e09965f7742fe48c4911480e8355897e",
+        "metadataRedaction": "jvm executable path only"
+      }
+    },
+    "upstream-repeat": {
+      "warm": {
+        "originalSha256": "341c29630ef1810f3367a8d5b3c32c992c1912f3dbfe4bd9def25ebe92b1c555",
+        "publicSha256": "e3e95e1577af834150d75941799871067d7ab667b2b506a6ebe007a41d07fbde",
+        "metadataRedaction": "jvm executable path only",
+        "selection": "ClasspathConfigurationBenchmark cases only; changed in-memory-stream research cases omitted"
+      },
+      "shared": {
+        "originalSha256": "5ea23dbae65e0ad4d6cdadf77a73edb1bdb78f06e1ce55f84e34924cf3467a7d",
+        "publicSha256": "4df333204d2695ff4dd66d41c5cd99d73a584478d6d6437f5316be9e8bd5af5e",
+        "metadataRedaction": "jvm executable path only"
+      },
+      "cold": {
+        "originalSha256": "38b99e463ff0ce9161c1172615e0f2ecfc0f2e7506b9e245f10a8f3d4a9bcabf",
+        "publicSha256": "25528f1c2a7819efd8c43365506ae74ace726cf20883f6d96e062f6bea2dc4ad",
+        "metadataRedaction": "jvm executable path only"
+      }
+    }
+  },
+  "recordedRuns": {
+    "upstream": {
+      "measuredCommit": "4737ac7c8a6ee9f8c9ebea7ba938ac2a5404ac04"
+    },
+    "snapshot": {
+      "measuredCommit": "8bb91753eea0ea1cc3e6301cec89f25ca013d568"
+    },
+    "airbnb": {
+      "measuredCommit": "d2b9276c3726a22997f88044c45309ab4a9c3107"
+    },
+    "upstream-repeat": {
+      "measuredCommit": "4737ac7c8a6ee9f8c9ebea7ba938ac2a5404ac04"
+    }
+  }
+}
