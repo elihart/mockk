@@ -119,10 +119,11 @@ unpublished research branches.
 
 The proposed loader's hash is
 `a124e36e4faca15c16bcb92499e3cfa6db58ee314885b21e5a7bbbd4f2820100`.
-It is byte-identical to the PR candidate reviewed against newer upstream
-`c6e1c7bee6e15637e35bc7c7565607eddc719292`. The historical measurements were not
-rerun on that newer base. These results used Corretto 17.0.20.1 on macOS arm64,
-not the JDK 25 used for the separate Airbnb test-suite comparison.
+It differs from the PR candidate only in comments. The candidate is based on
+newer upstream `c6e1c7bee6e15637e35bc7c7565607eddc719292` and preserves its existing
+comments; this snapshot preserves the exact measured source. The historical
+measurements were not rerun on that newer base. These results used Corretto
+17.0.20.1 on macOS arm64, not the JDK 25 used for the separate Airbnb test-suite comparison.
 
 The Java fixture files are unchanged from the recorded experiment. The portable
 driver replaces the original local runner with JMH CLI calls using the same
