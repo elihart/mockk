@@ -6,12 +6,18 @@ import io.mockk.MockKException
 import io.mockk.MockKGateway
 import io.mockk.impl.annotations.InjectionHelpers.getAnyIfLateNull
 import io.mockk.impl.annotations.InjectionHelpers.getConstructorParameterTypes
+import io.mockk.impl.annotations.InjectionHelpers.getKClass
+import io.mockk.impl.annotations.InjectionHelpers.getListElementType
 import io.mockk.impl.annotations.InjectionHelpers.getReturnTypeKClass
+import io.mockk.impl.annotations.InjectionHelpers.isListType
+import io.mockk.impl.restrict.MockkValidator
+import io.mockk.impl.restrict.RestrictMockkConfiguration
 import kotlin.reflect.KClass
 import kotlin.reflect.KMutableProperty1
 import kotlin.reflect.KProperty
 import kotlin.reflect.KProperty1
 import kotlin.reflect.full.findAnnotation
+import kotlin.reflect.full.isSubclassOf
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.jvm.isAccessible
 
@@ -76,7 +82,7 @@ class JvmMockInitializer(
             }
 
         for (property in orderedProperties) {
-            property.annotated<InjectMockKs>(target) { annotation ->
+            property.annotated<InjectMockKs>(target, requireMutable = false) { annotation ->
                 val mockInjector =
                     MockInjector(
                         target,
@@ -92,7 +98,7 @@ class JvmMockInitializer(
         for (property in cls.memberProperties) {
             property as KProperty1<Any, Any>
 
-            property.annotated<OverrideMockKs>(target) { annotation ->
+            property.annotated<OverrideMockKs>(target, requireMutable = false) { annotation ->
                 val mockInjector =
                     MockInjector(
                         target,
@@ -126,12 +132,45 @@ class JvmMockInitializer(
         return properties.associateWith { property ->
             val clazz = property.getReturnTypeKClass() ?: return@associateWith emptySet()
 
+            val dependencies = mutableSetOf<KProperty1<Any, Any>>()
             clazz
                 .getConstructorParameterTypes()
-                .mapNotNull { paramType -> typeToProperty[paramType] }
-                .toSet()
+                .forEach { paramType ->
+                    val paramClass = paramType.getKClass() ?: return@forEach
+
+                    if (isListType(paramClass)) {
+                        val elementType = getListElementType(paramType) ?: return@forEach
+
+                        lookupPropertiesByType(properties, elementType)
+                            .also { dependencies.addAll(it) }
+                    } else {
+                        lookupPropertyByType(typeToProperty, paramClass)
+                            ?.also { dependencies.add(it) }
+                    }
+                }
+            dependencies
         }
     }
+
+    private fun lookupPropertiesByType(
+        properties: List<KProperty1<Any, Any>>,
+        type: KClass<*>,
+    ): List<KProperty1<Any, Any>> =
+        properties.filter {
+            it
+                .getReturnTypeKClass()
+                ?.isSubclassOf(type)
+                ?: false
+        }
+
+    private fun lookupPropertyByType(
+        typeToProperty: Map<KClass<*>, KProperty1<Any, Any>>,
+        type: KClass<*>,
+    ): KProperty1<Any, Any>? =
+        typeToProperty[type]
+            ?: typeToProperty.entries
+                .firstOrNull { (providerType, _) -> providerType.isSubclassOf(type) }
+                ?.value
 
     /**
      * Performs topological sort using Kahn's algorithm.
@@ -237,15 +276,26 @@ class JvmMockInitializer(
     ) {
         property.annotated<RelaxedMockK>(target) { annotation ->
             val type = property.getReturnTypeKClass() ?: return@annotated null
+            val moreInterfaces = moreInterfaces(property)
+            validateMockable(type, moreInterfaces)
 
             gateway.mockFactory.mockk(
                 type,
                 overrideName(annotation.name, property.name),
                 true,
-                moreInterfaces(property),
+                moreInterfaces,
                 relaxUnitFun = false,
             )
         }
+    }
+
+    private fun validateMockable(
+        type: KClass<*>,
+        moreInterfaces: Array<KClass<*>>,
+    ) {
+        val mockValidator = MockkValidator(RestrictMockkConfiguration())
+        mockValidator.validateMockableClass(type)
+        moreInterfaces.forEach(mockValidator::validateMockableClass)
     }
 
     private fun assignMockK(
@@ -256,13 +306,15 @@ class JvmMockInitializer(
     ) {
         property.annotated<MockK>(target) { annotation ->
             val type = property.getReturnTypeKClass() ?: return@annotated null
+            val moreInterfaces = moreInterfaces(property)
+            validateMockable(type, moreInterfaces)
 
             gateway.mockFactory.mockk(
                 type,
                 overrideName(annotation.name, property.name),
                 annotation.relaxed ||
                     relaxed,
-                moreInterfaces(property),
+                moreInterfaces,
                 relaxUnitFun =
                     annotation.relaxUnitFun ||
                         relaxUnitFun,
@@ -277,6 +329,7 @@ class JvmMockInitializer(
 
     private inline fun <reified T : Annotation> KProperty1<Any, Any>.annotated(
         target: Any,
+        requireMutable: Boolean = true,
         block: (T) -> Any?,
     ) {
         val annotation =
@@ -290,13 +343,13 @@ class JvmMockInitializer(
             block(annotation)
                 ?: return
 
-        if (this !is KMutableProperty1<Any, Any>) {
+        if (this is KMutableProperty1<Any, Any>) {
+            set(target, ret)
+        } else if (requireMutable) {
             throw MockKException(
                 "Annotation $annotation present on $name read-only property, make it read-write please('lateinit var' or 'var')",
             )
         }
-
-        set(target, ret)
     }
 
     private fun isAlreadyInitialized(

@@ -1,15 +1,21 @@
 package io.mockk.restrict
 
+import io.mockk.MockKAnnotations
 import io.mockk.MockKException
+import io.mockk.impl.annotations.MockK
+import io.mockk.impl.annotations.RelaxedMockK
 import io.mockk.impl.restrict.MockkValidator
 import io.mockk.impl.restrict.RestrictMockkConfiguration
 import io.mockk.mockk
+import io.mockk.mockkClass
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertThrows
 import java.io.File
 import java.nio.file.Path
 import java.util.LinkedList
+import java.util.TreeMap
+import java.util.concurrent.ConcurrentHashMap
 
 class RestrictMockkTest {
     @Test
@@ -72,6 +78,19 @@ class RestrictMockkTest {
         assertThrows<MockKException> { mockk<HashMap<String, String>>(mockValidator = testValidator) }
         assertThrows<MockKException> { mockk<ArrayList<Int>>(mockValidator = testValidator) }
         assertThrows<MockKException> { mockk<LinkedList<Double>>(mockValidator = testValidator) }
+    }
+
+    @Test
+    fun `default restrictions should cover the Map interface and every implementation`() {
+        val testValidator =
+            MockkValidator(
+                RestrictMockkConfiguration(TestPropertiesLoader(mapOf("mockk.throwExceptionOnBadMock" to "true"))),
+            )
+
+        assertThrows<MockKException> { mockk<Map<String, String>>(mockValidator = testValidator) }
+        assertThrows<MockKException> { mockk<HashMap<String, String>>(mockValidator = testValidator) }
+        assertThrows<MockKException> { mockk<TreeMap<String, String>>(mockValidator = testValidator) }
+        assertThrows<MockKException> { mockk<ConcurrentHashMap<String, String>>(mockValidator = testValidator) }
     }
 
     @Test
@@ -304,6 +323,30 @@ class RestrictMockkTest {
 
         System.clearProperty("mockk.throwExceptionOnBadMock")
     }
+
+    @Test
+    fun `when throwExceptionOnBadMock is true, every regular mock creation path should throw`() {
+        System.setProperty("mockk.throwExceptionOnBadMock", "true")
+        try {
+            assertThrows<MockKException> { mockkClass(File::class) }
+            assertThrows<MockKException> { mockkClass(Runnable::class, moreInterfaces = arrayOf(List::class)) }
+            assertThrows<MockKException> { mockk<Runnable>(moreInterfaces = arrayOf(List::class)) }
+            assertThrows<MockKException> { MockKAnnotations.init(MockKFileHolder()) }
+            assertThrows<MockKException> { MockKAnnotations.init(RelaxedMockKFileHolder()) }
+        } finally {
+            System.clearProperty("mockk.throwExceptionOnBadMock")
+        }
+    }
+
+    @Test
+    fun `when throwExceptionOnBadMock is true, relaxed child mocks of restricted classes should not throw`() {
+        System.setProperty("mockk.throwExceptionOnBadMock", "true")
+        try {
+            assertDoesNotThrow { mockk<FileProvider>(relaxed = true).file() }
+        } finally {
+            System.clearProperty("mockk.throwExceptionOnBadMock")
+        }
+    }
 }
 
 open class Foo
@@ -311,3 +354,17 @@ open class Foo
 class Bar
 
 class FooChild : Foo()
+
+class MockKFileHolder {
+    @MockK
+    lateinit var file: File
+}
+
+class RelaxedMockKFileHolder {
+    @RelaxedMockK
+    lateinit var file: File
+}
+
+interface FileProvider {
+    fun file(): File
+}

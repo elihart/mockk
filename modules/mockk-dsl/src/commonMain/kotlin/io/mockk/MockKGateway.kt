@@ -22,37 +22,6 @@ interface MockKGateway {
 
     fun verifier(params: VerificationParameters): CallVerifier
 
-    /**
-     * Clears all mocks selected by the per-type flags.
-     *
-     * The default implementation fans out to [clearer] and the three type-specific factories,
-     * matching the pre-existing body of [io.mockk.MockKDsl.internalClearAllMocks]. A gateway whose
-     * per-type factories all walk the same stub repository (as is the case for the JVM and JS
-     * gateways) should override this to walk the repository once — [io.mockk.impl.stub.Stub.clear]
-     * is idempotent in [ClearOptions], so N identical walks produce the same post-state as one.
-     */
-    fun clearAllMocks(
-        options: ClearOptions,
-        regularMocks: Boolean,
-        objectMocks: Boolean,
-        staticMocks: Boolean,
-        constructorMocks: Boolean,
-        currentThreadOnly: Boolean,
-    ) {
-        if (regularMocks) {
-            clearer.clearAll(options, currentThreadOnly)
-        }
-        if (objectMocks) {
-            objectMockFactory.clearAll(options, currentThreadOnly)
-        }
-        if (staticMocks) {
-            staticMockFactory.clearAll(options, currentThreadOnly)
-        }
-        if (constructorMocks) {
-            constructorMockFactory.clearAll(options, currentThreadOnly)
-        }
-    }
-
     data class ClearOptions(
         val answers: Boolean,
         val recordedCalls: Boolean,
@@ -142,6 +111,14 @@ interface MockKGateway {
             args: Array<Matcher<*>>? = null,
         ): T
 
+        /**
+         * Returns all representative mocks that currently stand for constructed instances
+         * of [cls]: the aggregate representative used by `anyConstructed<T>()` plus one
+         * representative per distinct constructor invocation pattern. Returns an empty
+         * list when there is no active `mockkConstructor<T>()` session for [cls].
+         */
+        fun representativeMocks(cls: KClass<*>): List<Any> = emptyList()
+
         fun clear(
             type: KClass<*>,
             options: ClearOptions,
@@ -167,7 +144,26 @@ interface MockKGateway {
             currentThreadOnly: Boolean,
         )
 
-        fun clearAllStubsFromMemory()
+        /**
+         * Clears every requested kind of mock in a single pass over the stub repository.
+         *
+         * [clearAll] and the `clearAll` of [ObjectMockFactory], [StaticMockFactory] and
+         * [ConstructorMockFactory] each walk every live stub, so clearing all four kinds through
+         * them costs four passes to clear each mock once.
+         */
+        fun clearAll(
+            options: ClearOptions,
+            currentThreadOnly: Boolean,
+            regularMocks: Boolean,
+            objectMocks: Boolean,
+            staticMocks: Boolean,
+            constructorMocks: Boolean,
+        )
+
+        fun clearAllStubsFromMemory(
+            currentThreadOnly: Boolean = false,
+            excludeMocks: List<Any> = emptyList(),
+        )
     }
 
     /**
@@ -177,6 +173,16 @@ interface MockKGateway {
         fun <T> every(
             mockBlock: (MockKMatcherScope.() -> T)?,
             coMockBlock: (suspend MockKMatcherScope.() -> T)?,
+        ): MockKStubScope<T, T> = every(mockBlock, coMockBlock, lenient = false)
+
+        /**
+         * Same as [every], with [lenient] marking the freshly created stubs as exempt from
+         * the unnecessary stubbing check ([VerificationAcknowledger.checkUnnecessaryStub]).
+         */
+        fun <T> every(
+            mockBlock: (MockKMatcherScope.() -> T)?,
+            coMockBlock: (suspend MockKMatcherScope.() -> T)?,
+            lenient: Boolean,
         ): MockKStubScope<T, T>
     }
 
@@ -259,6 +265,41 @@ interface MockKGateway {
 
         fun reset()
 
+        /**
+         * Takes the ongoing recording/verification session out of the recorder while the
+         * coroutine scaffolding that will run the recorded block initializes itself.
+         *
+         * Entering the coroutine for a `coEvery`/`coVerify` block consults the global
+         * coroutine context (for example the dispatcher lookups done by `runBlocking`).
+         * With a static mock installed on a global object such as `Dispatchers`, those
+         * lookups are intercepted calls that would otherwise be recorded as part of the
+         * block itself (issue #1247). While the session is paused they are answered
+         * outside of it, exactly like calls made before the block started.
+         *
+         * The session is restored by [resumeSession], called once the scaffolding is done
+         * and the recorded block is about to run. If the block fails, [cancelRecordingSession]
+         * discards the paused session together with the rest of the recording sequence.
+         */
+        fun pauseSession()
+
+        /**
+         * Restores the session paused by [pauseSession] once the coroutine scaffolding has
+         * finished and the recorded block itself is about to start.
+         */
+        fun resumeSession()
+
+        /**
+         * Cancels the current recording session. A suspended parent session is handed back
+         * to its owner, which is still executing its own recorded block and continues once
+         * the failed session is gone (a failing nested `coVerify` interleaved into a
+         * `coEvery`/`coVerify` block window, issue #1398). A session paused by
+         * [pauseSession] belongs to the failing sequence itself and is discarded together
+         * with any suspended nested ones, returning the recorder to its idle state. Unlike
+         * [reset], which resumes a suspended parent session when it finalizes a nested one,
+         * this is for error paths where the current session cannot be finalized.
+         */
+        fun cancelRecordingSession()
+
         fun estimateCallRounds(): Int
 
         fun nCalls(): Int
@@ -268,6 +309,16 @@ interface MockKGateway {
         fun discardLastCallRound()
 
         fun isLastCallReturnsNothing(): Boolean
+
+        /**
+         * Registers a constructor placeholder mock (the representative mock returned by
+         * `anyConstructed<T>()`) requested during the current recording session.
+         *
+         * During verification the placeholder itself then acts as an aggregate verification
+         * target: `verify(exactly = 0) { anyConstructed<T>() }` checks that no calls were
+         * recorded on any constructed instance of `T`.
+         */
+        fun constructorPlaceholder(mock: Any) {}
     }
 
     /**

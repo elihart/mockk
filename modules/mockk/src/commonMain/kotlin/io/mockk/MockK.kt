@@ -46,6 +46,7 @@ inline fun <reified T : Any> mockk(
 ): T =
     MockK.useImpl {
         mockValidator.validateMockableClass(T::class)
+        moreInterfaces.forEach(mockValidator::validateMockableClass)
 
         MockKDsl.internalMockk(
             name,
@@ -116,6 +117,12 @@ inline fun <reified T : Any> spyk(
  * Slots allow you to capture what arguments a mocked method is called with.
  * When mocking a method using [every], pass the slot wrapped with the `io.mockk.MockKMatcherScope.capture` function in place of a method argument or `io.mockk.MockKMatcherScope.any`.
  *
+ * [T] may be nullable (`slot<String?>()`) or non-null (`slot<String>()`).
+ *
+ * This factory is intentionally a single non-inline, non-reified function with upper bound
+ * `Any?` so multiplatform / IDE resolution sees exactly one candidate (see #1429).
+ * Creating a slot does not require the MockK gateway, so [MockK.useImpl] is not used.
+ *
  * Example:
  * ```
  * interface FileNetwork {
@@ -131,10 +138,7 @@ inline fun <reified T : Any> spyk(
  * // slot.captured is now "testfile"
  * ```
  */
-inline fun <reified T : Any?> slot(): CapturingSlot<T> =
-    MockK.useImpl {
-        MockKDsl.internalSlot<T>()
-    }
+fun <T : Any?> slot(): CapturingSlot<T> = CapturingSlot()
 
 /**
  * Starts a block of stubbing. Part of DSL.
@@ -207,6 +211,76 @@ fun coJustRun(stubBlock: suspend MockKMatcherScope.() -> Unit) = coEvery(stubBlo
 fun coJustAwait(stubBlock: suspend MockKMatcherScope.() -> Unit) = coEvery(stubBlock) just Awaits
 
 /**
+ * Stubbing block in which every stub is declared lenient.
+ *
+ * Stubs created inside the block with [every], [coEvery], [justRun] or [coJustRun] are exempt
+ * from [checkUnnecessaryStub]: when such a stub is never matched by the tested code it is not
+ * reported as an unnecessary stubbing. Stubs declared outside of the block keep the default
+ * behavior and are still reported.
+ *
+ * Useful for stubs that are kept for readability or robustness of the test (for example an
+ * argument permutation that the tested code may or may not reach), so that an uncalled stub
+ * does not fail the test.
+ *
+ * Only stubs declared lexically inside the block are affected: within the block the stubbing
+ * functions resolve against the block scope, shadowing the regular top-level ones.
+ *
+ * Example:
+ * ```
+ * val navigator = mockk<Navigator>()
+ *
+ * every { navigator.currentLocation } returns "Home"
+ *
+ * lenient {
+ *     every { navigator.moveHistory } returns emptyList()
+ * }
+ * ```
+ *
+ * @see [every]
+ * @see [coEvery]
+ * @see [checkUnnecessaryStub]
+ */
+inline fun <T> lenient(block: LenientStubbingScope.() -> T): T = LenientStubbingScope().block()
+
+/**
+ * Scope of a [lenient] block. Part of DSL.
+ *
+ * Declares the same stubbing entry points as the regular top-level functions, but the stubs
+ * created through them are exempt from [checkUnnecessaryStub] (issue #1272).
+ */
+class LenientStubbingScope {
+    /**
+     * Same as the top-level [every], but the created stubs are exempt from
+     * [checkUnnecessaryStub].
+     */
+    fun <T> every(stubBlock: MockKMatcherScope.() -> T): MockKStubScope<T, T> =
+        MockK.useImpl {
+            MockKDsl.internalEvery(stubBlock, lenient = true)
+        }
+
+    /**
+     * Same as the top-level [coEvery], but the created stubs are exempt from
+     * [checkUnnecessaryStub].
+     */
+    fun <T> coEvery(stubBlock: suspend MockKMatcherScope.() -> T): MockKStubScope<T, T> =
+        MockK.useImpl {
+            MockKDsl.internalCoEvery(stubBlock, lenient = true)
+        }
+
+    /**
+     * Same as the top-level [justRun], but the created stubs are exempt from
+     * [checkUnnecessaryStub].
+     */
+    fun justRun(stubBlock: MockKMatcherScope.() -> Unit) = every(stubBlock) just Runs
+
+    /**
+     * Same as the top-level [coJustRun], but the created stubs are exempt from
+     * [checkUnnecessaryStub].
+     */
+    fun coJustRun(stubBlock: suspend MockKMatcherScope.() -> Unit) = coEvery(stubBlock) just Runs
+}
+
+/**
  * Verifies that calls were made in the past. Part of DSL.
  *
  * @param ordering how the verification should be ordered
@@ -215,7 +289,8 @@ fun coJustAwait(stubBlock: suspend MockKMatcherScope.() -> Unit) = coEvery(stubB
  * @param atMost verifies that the behaviour happened at most [atMost] times
  * @param exactly verifies that the behaviour happened exactly [exactly] times. Use -1 to disable
  * @param timeout timeout value in milliseconds. Will wait until one of two following states: either verification is
- * passed or timeout is reached.
+ * passed or timeout is reached. A verification that a later call could still break (`exactly`, `atMost`, `inverse`,
+ * `wasNot Called`, `Ordering.ALL` or `Ordering.SEQUENCE`) is only checked once the whole timeout has elapsed.
  * @param verifyBlock code block containing at least 1 call to verify
  *
  * Example:
@@ -249,7 +324,8 @@ fun verify(
  * @param atMost verifies that the behaviour happened at most [atMost] times
  * @param exactly verifies that the behaviour happened exactly [exactly] times. Use -1 to disable
  * @param timeout timeout value in milliseconds. Will wait until one of two following states: either verification is
- * passed or timeout is reached.
+ * passed or timeout is reached. A verification that a later call could still break (`exactly`, `atMost`, `inverse`,
+ * `wasNot Called`, `Ordering.ALL` or `Ordering.SEQUENCE`) is only checked once the whole timeout has elapsed.
  * @param verifyBlock code block containing at least 1 call to verify
  *
  * @see [verify]
@@ -421,9 +497,71 @@ fun coVerifySequence(
  * @see coVerifySequence
  *
  */
-fun coVerifyCount(verifyBlock: MockKCallCountCoVerificationScope.() -> Unit): Unit =
+fun coVerifyCount(verifyBlock: suspend MockKCallCountCoVerificationScope.() -> Unit): Unit =
     MockK.useImpl {
-        MockKCallCountCoVerificationScope().verifyBlock()
+        InternalPlatformDsl.runCoroutine {
+            MockKCallCountCoVerificationScope().verifyBlock()
+        }
+    }
+
+/**
+ * Verifies that the total number of unique calls matching any of the calls inside [verifyBlock]
+ * is within the requested bounds.
+ *
+ * The block may declare several alternative call patterns; a recorded call matching more than one
+ * pattern is counted only once. Order of the calls is not checked.
+ *
+ * Example: check that exactly one of the two methods was called:
+ * ```
+ * verifyAny(exactly = 1) {
+ *     player.resume()
+ *     player.toggleResume()
+ * }
+ * ```
+ *
+ * @see coVerifyAny Coroutine version
+ * @see verify
+ */
+fun verifyAny(
+    inverse: Boolean = false,
+    atLeast: Int = 1,
+    atMost: Int = Int.MAX_VALUE,
+    exactly: Int = -1,
+    timeout: Long = 0,
+    verifyBlock: MockKVerificationScope.() -> Unit,
+): Unit =
+    MockK.useImpl {
+        MockKDsl.internalVerifyAny(inverse, atLeast, atMost, exactly, timeout, verifyBlock)
+    }
+
+/**
+ * Verifies that the total number of unique calls matching any of the calls inside [verifyBlock]
+ * is within the requested bounds. Coroutine version.
+ *
+ * The block may declare several alternative call patterns; a recorded call matching more than one
+ * pattern is counted only once. Order of the calls is not checked.
+ *
+ * Example: check that exactly one of the two methods was called:
+ * ```
+ * coVerifyAny(exactly = 1) {
+ *     player.resume()
+ *     player.toggleResume()
+ * }
+ * ```
+ *
+ * @see verifyAny
+ * @see coVerify
+ */
+fun coVerifyAny(
+    inverse: Boolean = false,
+    atLeast: Int = 1,
+    atMost: Int = Int.MAX_VALUE,
+    exactly: Int = -1,
+    timeout: Long = 0,
+    verifyBlock: suspend MockKVerificationScope.() -> Unit,
+): Unit =
+    MockK.useImpl {
+        MockKDsl.internalCoVerifyAny(inverse, atLeast, atMost, exactly, timeout, verifyBlock)
     }
 
 /**
@@ -531,6 +669,10 @@ inline fun <T : Any> mockkClass(
     block: T.() -> Unit = {},
 ): T =
     MockK.useImpl {
+        val mockValidator = MockkValidator(RestrictMockkConfiguration())
+        mockValidator.validateMockableClass(type)
+        moreInterfaces.forEach(mockValidator::validateMockableClass)
+
         MockKDsl.internalMockkClass(
             type,
             name,
@@ -749,6 +891,8 @@ inline fun clearConstructorMockk(
 
 /**
  * Cancels object, static and constructor mocks.
+ *
+ * Regular mocks are not released from memory; see [clearAllStubsFromMemory].
  */
 inline fun unmockkAll() =
     MockK.useImpl {
@@ -786,8 +930,28 @@ inline fun clearAllMocks(
  * This is not the same as `clearAllMocks` which goes through each
  * object in the internal collection and clears their stubs, while still keeping them
  * in memory.
+ *
+ * **Important:** After calling this function, all mocks that were stored in the internal
+ * stubs collection are permanently removed from memory. These mocks can no longer be used
+ * for stubbing or verification. Any subsequent attempts to use them will fail.
+ *
+ * ### Child mocks behavior
+ *
+ * When `excludeMocks` parameter is provided, the function not only preserves the specified
+ * mocks but also preserves their child mocks. Child mocks are lazy mocks created during
+ * mock invocation (for example, when a mock returns another mock). This ensures that
+ * excluded mocks can still function properly with their associated child mocks.
+ *
+ * @param currentThreadOnly if true, clears only mocks created in the current thread
+ * @param excludeMocks a list of mocks to exclude from clearing (preserves them in memory)
  */
-fun clearAllStubsFromMemory() = MockKDsl.internalClearMemory()
+fun clearAllStubsFromMemory(
+    currentThreadOnly: Boolean = false,
+    excludeMocks: List<Any> = emptyList(),
+) = MockKDsl.internalClearMemory(
+    currentThreadOnly,
+    excludeMocks,
+)
 
 /**
  * Checks if provided mock is mock of certain type

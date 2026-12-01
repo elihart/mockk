@@ -10,6 +10,7 @@ import io.mockk.impl.log.Logger
 import io.mockk.impl.recording.CommonCallRecorder
 import io.mockk.impl.stub.AnswerAnsweringOpportunity
 import io.mockk.impl.stub.MockKStub
+import io.mockk.impl.stub.Stub
 
 class StubbingAwaitingAnswerState(
     recorder: CommonCallRecorder,
@@ -24,26 +25,29 @@ class StubbingAwaitingAnswerState(
         for ((idx, recordedCall) in calls.withIndex()) {
             val lastCall = idx == calls.size - 1
 
-            val ans =
-                if (lastCall) {
-                    answerOpportunity =
-                        AnswerAnsweringOpportunity<Any> {
-                            recorder.safeExec { recordedCall.matcher.toString() }
-                        }
-                    answerOpportunity
-                } else if (recordedCall.isRetValueMock) {
-                    ConstantAnswer(recordedCall.retValue)
-                } else {
-                    continue
-                }
+            if (!lastCall && !recordedCall.isRetValueMock) continue
 
             val mock = recordedCall.matcher.self
             val stub = recorder.stubRepo.stubFor(mock)
 
+            val ans =
+                if (lastCall) {
+                    answerOpportunity =
+                        AnswerAnsweringOpportunity<Any>(
+                            stub,
+                            recordedCall.matcher,
+                        ) {
+                            recorder.safeExec { recordedCall.matcher.toString() }
+                        }
+                    answerOpportunity
+                } else {
+                    ConstantAnswer(recordedCall.retValue)
+                }
+
             stub.addAnswer(recordedCall.matcher, ans)
 
             if (stub::class == MockKStub::class) {
-                assignFieldIfMockingProperty(mock, recordedCall.matcher, ans)
+                assignFieldIfMockingProperty(stub, mock, recordedCall.matcher, ans)
             }
         }
 
@@ -56,13 +60,14 @@ class StubbingAwaitingAnswerState(
     }
 
     private fun assignFieldIfMockingProperty(
+        stub: Stub,
         mock: Any,
         matcher: InvocationMatcher,
         ans: Answer<Any?>,
     ) {
         if (ans is AnswerAnsweringOpportunity<*>) {
             ans.onFirstAnswer { answer ->
-                assignFieldIfMockingProperty(mock, matcher, answer)
+                assignFieldIfMockingProperty(stub, mock, matcher, answer)
             }
             return
         }
@@ -71,16 +76,25 @@ class StubbingAwaitingAnswerState(
                 return
             }
             val methodName = matcher.method.name
-            if (!methodName.startsWith("get")) {
-                return
-            }
-
             val fieldName =
-                methodName
-                    .substring("get".length)
-                    .toCamelCase()
+                when {
+                    methodName.startsWith("get") ->
+                        methodName
+                            .substring("get".length)
+                            .toCamelCase()
+                    // Kotlin compiles properties whose name starts with "is" to a
+                    // getter that keeps the property name as-is (`val isActive`
+                    // becomes `fun isActive()`), with the backing field also named
+                    // `isActive`. Only zero-argument methods can be such getters.
+                    methodName.startsWith("is") && matcher.method.paramTypes.isEmpty() ->
+                        methodName
+                    else -> return
+                }
 
             InternalPlatformDsl.dynamicSetField(mock, fieldName, ans.constantValue)
+            // The stub affected behavior through the backing field without the getter being
+            // intercepted, so count it as used to keep checkUnnecessaryStub accurate (#1345).
+            stub.markAnswerUsed(matcher)
         } catch (ex: Exception) {
             if (MockKSettings.failOnSetBackingFieldException) {
                 log.error(ex) { "Failed to set backing field" }

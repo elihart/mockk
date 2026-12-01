@@ -8,10 +8,12 @@ import io.mockk.MockKGateway.CallRecorder
 import io.mockk.MockKGateway.ClearOptions
 import io.mockk.MockKGateway.ExclusionParameters
 import io.mockk.MockKGateway.VerificationParameters
-import io.mockk.core.ValueClassSupport.boxedClass
 import kotlinx.coroutines.awaitCancellation
 import kotlin.coroutines.Continuation
 import kotlin.reflect.KClass
+import kotlin.reflect.KFunction
+import kotlin.reflect.KProperty
+import kotlin.reflect.jvm.javaMethod
 
 /**
  * Exception thrown by library
@@ -99,14 +101,35 @@ object MockKDsl {
     /**
      * Starts a block of stubbing. Part of DSL.
      */
-    fun <T> internalEvery(stubBlock: MockKMatcherScope.() -> T): MockKStubScope<T, T> =
-        MockKGateway.implementation().stubber.every(stubBlock, null)
+    fun <T> internalEvery(stubBlock: MockKMatcherScope.() -> T): MockKStubScope<T, T> = internalEvery(stubBlock, lenient = false)
+
+    /**
+     * Starts a block of stubbing. Part of DSL.
+     *
+     * @param lenient when `true` the stubs created by this block are exempt from
+     * [MockKDsl.internalCheckUnnecessaryStub]
+     */
+    fun <T> internalEvery(
+        stubBlock: MockKMatcherScope.() -> T,
+        lenient: Boolean,
+    ): MockKStubScope<T, T> = MockKGateway.implementation().stubber.every(stubBlock, null, lenient)
 
     /**
      * Starts a block of stubbing for coroutines. Part of DSL.
      */
     fun <T> internalCoEvery(stubBlock: suspend MockKMatcherScope.() -> T): MockKStubScope<T, T> =
-        MockKGateway.implementation().stubber.every(null, stubBlock)
+        internalCoEvery(stubBlock, lenient = false)
+
+    /**
+     * Starts a block of stubbing for coroutines. Part of DSL.
+     *
+     * @param lenient when `true` the stubs created by this block are exempt from
+     * [MockKDsl.internalCheckUnnecessaryStub]
+     */
+    fun <T> internalCoEvery(
+        stubBlock: suspend MockKMatcherScope.() -> T,
+        lenient: Boolean,
+    ): MockKStubScope<T, T> = MockKGateway.implementation().stubber.every(null, stubBlock, lenient)
 
     /**
      * Verifies calls happened in the past. Part of DSL
@@ -179,7 +202,7 @@ object MockKDsl {
             throw MockKException("atLeast should less or equal atMost")
         }
 
-        if (ordering != Ordering.UNORDERED) {
+        if (ordering != Ordering.UNORDERED && ordering != Ordering.ANY) {
             if (atLeast != 1 || atMost != Int.MAX_VALUE || exactly != -1) {
                 throw MockKException("atLeast, atMost, exactly is only allowed in unordered verify block")
             }
@@ -217,6 +240,20 @@ object MockKDsl {
     }
 
     /**
+     * Shortcut for verifying the total number of unique calls matching any of the declared patterns
+     */
+    fun internalVerifyAny(
+        inverse: Boolean = false,
+        atLeast: Int = 1,
+        atMost: Int = Int.MAX_VALUE,
+        exactly: Int = -1,
+        timeout: Long = 0,
+        verifyBlock: MockKVerificationScope.() -> Unit,
+    ) {
+        internalVerify(Ordering.ANY, inverse, atLeast, atMost, exactly, timeout, verifyBlock)
+    }
+
+    /**
      * Shortcut for ordered calls verification
      */
     fun internalCoVerifyOrder(
@@ -244,6 +281,20 @@ object MockKDsl {
         verifyBlock: suspend MockKVerificationScope.() -> Unit,
     ) {
         internalCoVerify(Ordering.SEQUENCE, inverse, verifyBlock = verifyBlock)
+    }
+
+    /**
+     * Shortcut for verifying the total number of unique calls matching any of the declared patterns
+     */
+    fun internalCoVerifyAny(
+        inverse: Boolean = false,
+        atLeast: Int = 1,
+        atMost: Int = Int.MAX_VALUE,
+        exactly: Int = -1,
+        timeout: Long = 0,
+        verifyBlock: suspend MockKVerificationScope.() -> Unit,
+    ) {
+        internalCoVerify(Ordering.ANY, inverse, atLeast, atMost, exactly, timeout, verifyBlock)
     }
 
     /**
@@ -289,21 +340,29 @@ object MockKDsl {
     ) {
         val verifier = MockKGateway.implementation().verificationAcknowledger
 
-        if (mocks.isEmpty()) {
+        // Statically mocked top-level functions and properties are keyed by their declaring
+        // Kotlin file class, the same way `mockkStatic(KFunction)` and `mockkStatic(KProperty)`
+        // resolve callable references, so resolve them before looking the stub up.
+        val targets = mocks.map(::resolveConfirmTarget)
+
+        if (targets.isEmpty()) {
             verifier.acknowledgeVerified()
         } else {
-            mocks.forEach {
-                when (it) {
-                    is KClass<*> -> verifier.acknowledgeVerified(it.java)
-                    else -> verifier.acknowledgeVerified(it)
-                }
-            }
+            targets.forEach { verifier.acknowledgeVerified(it) }
         }
 
         if (clear) {
-            resetVerificationState(mocks)
+            resetVerificationState(targets.toTypedArray())
         }
     }
+
+    private fun resolveConfirmTarget(mock: Any): Any =
+        when (mock) {
+            is KClass<*> -> mock.java
+            is KProperty<*> -> mock.getter.javaMethod?.declaringClass ?: mock
+            is KFunction<*> -> mock.javaMethod?.declaringClass ?: mock
+            else -> mock
+        }
 
     private fun resetVerificationState(mocks: Array<out Any>) {
         val options =
@@ -650,18 +709,24 @@ object MockKDsl {
                 verificationMarks,
                 exclusionRules,
             )
-        MockKGateway.implementation().clearAllMocks(
-            options = options,
-            regularMocks = regularMocks,
-            objectMocks = objectMocks,
-            staticMocks = staticMocks,
-            constructorMocks = constructorMocks,
-            currentThreadOnly = currentThreadOnly,
+        val implementation = MockKGateway.implementation()
+
+        implementation.clearer.clearAll(
+            options,
+            currentThreadOnly,
+            regularMocks,
+            objectMocks,
+            staticMocks,
+            constructorMocks,
         )
     }
 
-    inline fun internalClearMemory() {
-        MockKGateway.implementation().clearer.clearAllStubsFromMemory()
+    inline fun internalClearMemory(
+        currentThreadOnly: Boolean = false,
+        excludeMocks: List<Any> = emptyList(),
+    ) {
+        val implementation = MockKGateway.implementation()
+        implementation.clearer.clearAllStubsFromMemory(currentThreadOnly, excludeMocks)
     }
 
     /*
@@ -711,6 +776,12 @@ enum class Ordering {
      * Order is important and all calls should be specified
      */
     SEQUENCE,
+
+    /**
+     * Order is not important. The number of unique calls matching any of the declared patterns is checked.
+     * Used by [io.mockk.verifyAny] and [io.mockk.coVerifyAny].
+     */
+    ANY,
 }
 
 /**
@@ -921,6 +992,18 @@ open class MockKMatcherScope(
      * Checks if the value belongs to the type.
      */
     inline fun <reified T : Any> ofType(): T = match(OfTypeMatcher<T>(T::class))
+
+    /**
+     * Matches the entire vararg with one predicate. Spread the result as the only vararg argument.
+     */
+    inline fun <reified T> varargArray(crossinline predicate: (Array<out T>) -> Boolean): Array<T> {
+        val matcher =
+            VarargArrayMatcher { values ->
+                values.all { it is T } && predicate(Array(values.size) { values[it] as T })
+            }
+        val elementType: KClass<*> = T::class
+        return arrayOf(callRecorder.matcher(matcher, elementType) as T)
+    }
 
     inline fun <reified T : Any> anyVararg() = varargAllNullable<T> { true }
 
@@ -2789,7 +2872,11 @@ open class MockKMatcherScope(
             InternalPlatformDsl.dynamicCall(self, methodName, args.toTypedArray(), anyContinuationGen)
     }
 
-    inline fun <reified T : Any> anyConstructed(): T = MockKGateway.implementation().constructorMockFactory.mockPlaceholder(T::class)
+    inline fun <reified T : Any> anyConstructed(): T {
+        val placeholder = MockKGateway.implementation().constructorMockFactory.mockPlaceholder(T::class)
+        callRecorder.constructorPlaceholder(placeholder)
+        return placeholder
+    }
 
     @Suppress("UNCHECKED_CAST")
     inline fun <reified T : Any> constructedWith(vararg matchers: Matcher<*>): T =
@@ -2823,7 +2910,19 @@ class MockKVerificationScope(
         match(
             FunctionMatcher(
                 {
-                    MockKAssertScope(it).captureBlock(it)
+                    try {
+                        MockKAssertScope(it).captureBlock(it)
+                    } catch (e: ClassCastException) {
+                        // The block was written for another type argument of the same erased class
+                        // (e.g. ParentImpl<Child1> vs ParentImpl<Child2>), so this call is a non-match
+                        // and takes the same AssertionError path as a failed assertion in the block.
+                        throw AssertionError(
+                            "assertion block failed with a class cast while matching an argument" +
+                                (it?.let { arg -> " of class ${arg::class.simpleName}" } ?: "") +
+                                ": ${e.message}. " +
+                                "The call is counted as not matching the argument assertion.",
+                        )
+                    }
                     true
                 },
                 T::class,
@@ -2848,7 +2947,19 @@ class MockKVerificationScope(
         match(
             FunctionWithNullableArgMatcher(
                 {
-                    MockKAssertScope(it).captureBlock(it)
+                    try {
+                        MockKAssertScope(it).captureBlock(it)
+                    } catch (e: ClassCastException) {
+                        // The block was written for another type argument of the same erased class
+                        // (e.g. ParentImpl<Child1> vs ParentImpl<Child2>), so this call is a non-match
+                        // and takes the same AssertionError path as a failed assertion in the block.
+                        throw AssertionError(
+                            "assertion block failed with a class cast while matching an argument" +
+                                (it?.let { arg -> " of class ${arg::class.simpleName}" } ?: "") +
+                                ": ${e.message}. " +
+                                "The call is counted as not matching the argument assertion.",
+                        )
+                    }
                     true
                 },
                 T::class,
@@ -2880,21 +2991,16 @@ class MockKVerificationScope(
         listOf(this) wasNot called
     }
 
+    /**
+     * Verifies that the receiver was not called. The receiver can be either a mock
+     * (`verify { mock wasNot Called }`) or the result of a call recorded inside the same
+     * verify block (`verify { mock.method(args) wasNot Called }`), in which case the
+     * recorded call pattern is checked against the mock's invocations.
+     *
+     * Receivers that are neither a mock nor a recorded call result are rejected.
+     */
     @Suppress("UNUSED_PARAMETER")
     infix fun List<Any>.wasNot(called: Called) {
-        if (!all {
-                MockKDsl.internalIsMockKMock(
-                    mock = it,
-                    regular = true,
-                    spy = true,
-                    objectMock = true,
-                    staticMock = true,
-                    constructorMock = true,
-                )
-            }
-        ) {
-            throw MockKException("was not can only be called on a mocked object")
-        }
         callRecorder.wasNotCalled(this)
     }
 }
@@ -3119,15 +3225,35 @@ class MockKAnswerScope<T, B>(
     val nArgs
         get() = invocation.args.size
 
-    inline fun <reified T> firstArg() = invocation.args[0] as T
+    inline fun <reified T> firstArg(): T = boxedArgument(T::class, invocation.args[0])
 
-    inline fun <reified T> secondArg() = invocation.args[1] as T
+    inline fun <reified T> secondArg(): T = boxedArgument(T::class, invocation.args[1])
 
-    inline fun <reified T> thirdArg() = invocation.args[2] as T
+    inline fun <reified T> thirdArg(): T = boxedArgument(T::class, invocation.args[2])
 
-    inline fun <reified T> lastArg() = invocation.args.last() as T
+    inline fun <reified T> lastArg(): T = boxedArgument(T::class, invocation.args.last())
 
-    inline fun <reified T> arg(n: Int) = invocation.args[n] as T
+    inline fun <reified T> arg(n: Int): T = boxedArgument(T::class, invocation.args[n])
+
+    /**
+     * Casts an invocation argument to [T], re-boxing erased value-class values.
+     *
+     * The compiler erases a value-class parameter to its underlying type and mangles the
+     * method name, so the mock receives the unboxed value (e.g. an `Integer` for a value
+     * class backed by `Int`) while the caller passed a boxed instance.
+     * [InternalPlatformDsl.boxCast] re-boxes such values and passes already-boxed or
+     * plain arguments through unchanged, mirroring what the capture matchers do.
+     */
+    @PublishedApi
+    @Suppress("UNCHECKED_CAST")
+    internal fun <T> boxedArgument(
+        cls: KClass<*>,
+        arg: Any?,
+    ): T =
+        when {
+            arg == null -> arg as T
+            else -> InternalPlatformDsl.boxCast<Any>(cls, arg) as T
+        }
 
     @Suppress("NOTHING_TO_INLINE")
     inline fun <T> MutableList<T>.captured() = last()
@@ -5185,13 +5311,27 @@ interface Matcher<in T> {
 interface TypedMatcher {
     val argumentType: KClass<*>
 
-    fun checkType(arg: Any?): Boolean {
-        return when {
+    fun checkType(arg: Any?): Boolean =
+        when {
             argumentType.simpleName === null -> true
             else -> {
-                val unboxedClass = argumentType.boxedClass
-                return unboxedClass.isInstance(arg)
+                argumentType.valueClassAwareIsInstance(arg, null)
             }
+        }
+}
+
+private fun TypedMatcher.checkTypeWithParameterType(
+    arg: Any?,
+    parameterType: KClass<*>?,
+): Boolean {
+    if (checkType(arg)) {
+        return true
+    }
+
+    return when {
+        argumentType.simpleName === null -> true
+        else -> {
+            argumentType.valueClassAwareIsInstance(arg, parameterType)
         }
     }
 }
@@ -5397,7 +5537,11 @@ data class InvocationMatcher(
             val matcher = args[i]
             val arg = invocation.args[i]
 
-            if (arg != null && matcher is TypedMatcher && !matcher.checkType(arg)) return false
+            if (arg != null && matcher is TypedMatcher &&
+                !matcher.checkTypeWithParameterType(arg, method.paramTypes.getOrNull(i))
+            ) {
+                return false
+            }
 
             if (!matcher.match(arg)) {
                 return false

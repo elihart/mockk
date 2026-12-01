@@ -27,21 +27,40 @@ class StubRepository(
 
     operator fun get(mock: Any): Stub? = stubs[mock]?.value as? Stub
 
-    // Returned as Iterable — not List — so iteration dereferences each WeakRef on demand and
-    // no fresh ArrayList is allocated per call. allStubs is read on every
-    // MockKGateway.clearAllMocks and every verification, so the per-call allocation showed up
-    // in allocation profiles on large test suites. All production callers iterate forEach-
-    // style, so the weaker return type is a drop-in replacement.
-    val allStubs: Iterable<Stub>
-        get() =
-            Iterable {
-                stubs.values
-                    .asSequence()
-                    .mapNotNull { it.value as? Stub }
-                    .iterator()
-            }
+    val allStubs: List<Stub>
+        get() = stubs.values.mapNotNull { it.value as? Stub }
 
-    internal fun clear() = stubs.clear()
+    internal fun clear(
+        currentThreadOnly: Boolean,
+        excludeMocks: List<Any>,
+    ) {
+        val excludePlatformMockKeys = InternalPlatform.getMockKeys(excludeMocks)
+        val currentThreadId = Thread.currentThread().id
+
+        // Recursively collect all children keys
+        val excludeMockKeys = mutableSetOf<Any>()
+        excludeMockKeys.addAll(excludePlatformMockKeys)
+        val queue = ArrayDeque(excludePlatformMockKeys)
+        while (queue.isNotEmpty()) {
+            val parentKey = queue.removeFirst()
+            val childrenKeys =
+                (stubs[parentKey]?.value as? MockKStub)?.getChildrenKeys() ?: emptyList()
+            for (childKey in childrenKeys) {
+                if (excludeMockKeys.add(childKey)) {
+                    queue.add(childKey)
+                }
+            }
+        }
+
+        val removedStubs = mutableListOf<Stub>()
+        stubs.removeIf { key, stub ->
+            val remove = key !in excludeMockKeys && (!currentThreadOnly || (stub.value as? Stub)?.threadId == currentThreadId)
+            if (remove) (stub.value as? Stub)?.let { removedStubs.add(it) }
+            remove
+        }
+        // the agent keeps its own mock -> handler map, dispose so the mocks can actually be collected
+        removedStubs.forEach { it.dispose() }
+    }
 
     fun notifyCallRecorded(stub: MockKStub) {
         recordCallMultiNotifier.notify(stub)

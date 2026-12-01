@@ -272,6 +272,7 @@ public abstract interface class io/mockk/Deregisterable {
 }
 
 public final class io/mockk/EqMatcher : io/mockk/Matcher {
+	public static final field Companion Lio/mockk/EqMatcher$Companion;
 	public fun <init> (Ljava/lang/Object;ZZ)V
 	public synthetic fun <init> (Ljava/lang/Object;ZZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component2 ()Z
@@ -287,6 +288,10 @@ public final class io/mockk/EqMatcher : io/mockk/Matcher {
 	public fun substitute (Ljava/util/Map;)Lio/mockk/EqMatcher;
 	public synthetic fun substitute (Ljava/util/Map;)Lio/mockk/Matcher;
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class io/mockk/EqMatcher$Companion {
+	public final fun isComparingArguments ()Z
 }
 
 public abstract interface class io/mockk/EquivalentMatcher {
@@ -524,6 +529,7 @@ public final class io/mockk/MockKAdditionalAnswerScope {
 
 public final class io/mockk/MockKAnswerScope {
 	public fun <init> (Lio/mockk/CapturingSlot;Lio/mockk/Call;)V
+	public final fun boxedArgument (Lkotlin/reflect/KClass;Ljava/lang/Object;)Ljava/lang/Object;
 	public final fun callOriginal ()Ljava/lang/Object;
 	public final fun captured (Ljava/util/List;)Ljava/lang/Object;
 	public final fun getArgs ()Ljava/util/List;
@@ -599,7 +605,8 @@ public final class io/mockk/MockKDsl {
 	public static synthetic fun internalClearAllMocks$default (Lio/mockk/MockKDsl;ZZZZZZZZZZILjava/lang/Object;)V
 	public final fun internalClearConstructorMockk ([Lkotlin/reflect/KClass;ZZZZZ)V
 	public static synthetic fun internalClearConstructorMockk$default (Lio/mockk/MockKDsl;[Lkotlin/reflect/KClass;ZZZZZILjava/lang/Object;)V
-	public final fun internalClearMemory ()V
+	public final fun internalClearMemory (ZLjava/util/List;)V
+	public static synthetic fun internalClearMemory$default (Lio/mockk/MockKDsl;ZLjava/util/List;ILjava/lang/Object;)V
 	public final fun internalClearMocks (Ljava/lang/Object;[Ljava/lang/Object;ZZZZZ)V
 	public static synthetic fun internalClearMocks$default (Lio/mockk/MockKDsl;Ljava/lang/Object;[Ljava/lang/Object;ZZZZZILjava/lang/Object;)V
 	public final fun internalClearObjectMockk ([Ljava/lang/Object;ZZZZZ)V
@@ -607,12 +614,15 @@ public final class io/mockk/MockKDsl {
 	public final fun internalClearStaticMockk ([Lkotlin/reflect/KClass;ZZZZZ)V
 	public static synthetic fun internalClearStaticMockk$default (Lio/mockk/MockKDsl;[Lkotlin/reflect/KClass;ZZZZZILjava/lang/Object;)V
 	public final fun internalCoEvery (Lkotlin/jvm/functions/Function2;)Lio/mockk/MockKStubScope;
+	public final fun internalCoEvery (Lkotlin/jvm/functions/Function2;Z)Lio/mockk/MockKStubScope;
 	public final fun internalCoExcludeRecords (ZLkotlin/jvm/functions/Function2;)V
 	public static synthetic fun internalCoExcludeRecords$default (Lio/mockk/MockKDsl;ZLkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
 	public final fun internalCoVerify (Lio/mockk/Ordering;ZIIIJLkotlin/jvm/functions/Function2;)V
 	public static synthetic fun internalCoVerify$default (Lio/mockk/MockKDsl;Lio/mockk/Ordering;ZIIIJLkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
 	public final fun internalCoVerifyAll (ZLkotlin/jvm/functions/Function2;)V
 	public static synthetic fun internalCoVerifyAll$default (Lio/mockk/MockKDsl;ZLkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
+	public final fun internalCoVerifyAny (ZIIIJLkotlin/jvm/functions/Function2;)V
+	public static synthetic fun internalCoVerifyAny$default (Lio/mockk/MockKDsl;ZIIIJLkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
 	public final fun internalCoVerifyOrder (ZLkotlin/jvm/functions/Function2;)V
 	public static synthetic fun internalCoVerifyOrder$default (Lio/mockk/MockKDsl;ZLkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
 	public final fun internalCoVerifySequence (ZLkotlin/jvm/functions/Function2;)V
@@ -620,6 +630,7 @@ public final class io/mockk/MockKDsl {
 	public final fun internalConfirmVerified ([Ljava/lang/Object;Z)V
 	public static synthetic fun internalConfirmVerified$default (Lio/mockk/MockKDsl;[Ljava/lang/Object;ZILjava/lang/Object;)V
 	public final fun internalEvery (Lkotlin/jvm/functions/Function1;)Lio/mockk/MockKStubScope;
+	public final fun internalEvery (Lkotlin/jvm/functions/Function1;Z)Lio/mockk/MockKStubScope;
 	public final fun internalExcludeRecords (ZLkotlin/jvm/functions/Function1;)V
 	public static synthetic fun internalExcludeRecords$default (Lio/mockk/MockKDsl;ZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public final fun internalInitAnnotatedMocks (Ljava/util/List;ZZZZ)V
@@ -646,6 +657,8 @@ public final class io/mockk/MockKDsl {
 	public static synthetic fun internalVerify$default (Lio/mockk/MockKDsl;Lio/mockk/Ordering;ZIIIJLkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public final fun internalVerifyAll (ZLkotlin/jvm/functions/Function1;)V
 	public static synthetic fun internalVerifyAll$default (Lio/mockk/MockKDsl;ZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public final fun internalVerifyAny (ZIIIJLkotlin/jvm/functions/Function1;)V
+	public static synthetic fun internalVerifyAny$default (Lio/mockk/MockKDsl;ZIIIJLkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public final fun internalVerifyOrder (ZLkotlin/jvm/functions/Function1;)V
 	public static synthetic fun internalVerifyOrder$default (Lio/mockk/MockKDsl;ZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public final fun internalVerifySequence (ZLkotlin/jvm/functions/Function1;)V
@@ -659,7 +672,6 @@ public final class io/mockk/MockKException : java/lang/RuntimeException {
 
 public abstract interface class io/mockk/MockKGateway {
 	public static final field Companion Lio/mockk/MockKGateway$Companion;
-	public abstract fun clearAllMocks (Lio/mockk/MockKGateway$ClearOptions;ZZZZZ)V
 	public abstract fun getCallRecorder ()Lio/mockk/MockKGateway$CallRecorder;
 	public abstract fun getClearer ()Lio/mockk/MockKGateway$Clearer;
 	public abstract fun getConstructorMockFactory ()Lio/mockk/MockKGateway$ConstructorMockFactory;
@@ -683,6 +695,8 @@ public abstract interface class io/mockk/MockKGateway$AnswerOpportunity {
 public abstract interface class io/mockk/MockKGateway$CallRecorder {
 	public abstract fun answerOpportunity ()Lio/mockk/MockKGateway$AnswerOpportunity;
 	public abstract fun call (Lio/mockk/Invocation;)Ljava/lang/Object;
+	public abstract fun cancelRecordingSession ()V
+	public abstract fun constructorPlaceholder (Ljava/lang/Object;)V
 	public abstract fun discardLastCallRound ()V
 	public abstract fun done ()V
 	public abstract fun estimateCallRounds ()I
@@ -691,7 +705,9 @@ public abstract interface class io/mockk/MockKGateway$CallRecorder {
 	public abstract fun isLastCallReturnsNothing ()Z
 	public abstract fun matcher (Lio/mockk/Matcher;Lkotlin/reflect/KClass;)Ljava/lang/Object;
 	public abstract fun nCalls ()I
+	public abstract fun pauseSession ()V
 	public abstract fun reset ()V
+	public abstract fun resumeSession ()V
 	public abstract fun round (II)V
 	public abstract fun startExclusion (Lio/mockk/MockKGateway$ExclusionParameters;)V
 	public abstract fun startStubbing ()V
@@ -700,6 +716,7 @@ public abstract interface class io/mockk/MockKGateway$CallRecorder {
 }
 
 public final class io/mockk/MockKGateway$CallRecorder$DefaultImpls {
+	public static fun constructorPlaceholder (Lio/mockk/MockKGateway$CallRecorder;Ljava/lang/Object;)V
 	public static synthetic fun round$default (Lio/mockk/MockKGateway$CallRecorder;IIILjava/lang/Object;)V
 }
 
@@ -730,7 +747,12 @@ public final class io/mockk/MockKGateway$ClearOptions {
 public abstract interface class io/mockk/MockKGateway$Clearer {
 	public abstract fun clear ([Ljava/lang/Object;Lio/mockk/MockKGateway$ClearOptions;)V
 	public abstract fun clearAll (Lio/mockk/MockKGateway$ClearOptions;Z)V
-	public abstract fun clearAllStubsFromMemory ()V
+	public abstract fun clearAll (Lio/mockk/MockKGateway$ClearOptions;ZZZZZ)V
+	public abstract fun clearAllStubsFromMemory (ZLjava/util/List;)V
+}
+
+public final class io/mockk/MockKGateway$Clearer$DefaultImpls {
+	public static synthetic fun clearAllStubsFromMemory$default (Lio/mockk/MockKGateway$Clearer;ZLjava/util/List;ILjava/lang/Object;)V
 }
 
 public final class io/mockk/MockKGateway$Companion {
@@ -744,14 +766,12 @@ public abstract interface class io/mockk/MockKGateway$ConstructorMockFactory {
 	public abstract fun clearAll (Lio/mockk/MockKGateway$ClearOptions;Z)V
 	public abstract fun constructorMockk (Lkotlin/reflect/KClass;ZZ)Lkotlin/jvm/functions/Function0;
 	public abstract fun mockPlaceholder (Lkotlin/reflect/KClass;[Lio/mockk/Matcher;)Ljava/lang/Object;
+	public abstract fun representativeMocks (Lkotlin/reflect/KClass;)Ljava/util/List;
 }
 
 public final class io/mockk/MockKGateway$ConstructorMockFactory$DefaultImpls {
 	public static synthetic fun mockPlaceholder$default (Lio/mockk/MockKGateway$ConstructorMockFactory;Lkotlin/reflect/KClass;[Lio/mockk/Matcher;ILjava/lang/Object;)Ljava/lang/Object;
-}
-
-public final class io/mockk/MockKGateway$DefaultImpls {
-	public static fun clearAllMocks (Lio/mockk/MockKGateway;Lio/mockk/MockKGateway$ClearOptions;ZZZZZ)V
+	public static fun representativeMocks (Lio/mockk/MockKGateway$ConstructorMockFactory;Lkotlin/reflect/KClass;)Ljava/util/List;
 }
 
 public abstract interface class io/mockk/MockKGateway$Excluder {
@@ -816,6 +836,11 @@ public abstract interface class io/mockk/MockKGateway$StaticMockFactory {
 
 public abstract interface class io/mockk/MockKGateway$Stubber {
 	public abstract fun every (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Lio/mockk/MockKStubScope;
+	public abstract fun every (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Z)Lio/mockk/MockKStubScope;
+}
+
+public final class io/mockk/MockKGateway$Stubber$DefaultImpls {
+	public static fun every (Lio/mockk/MockKGateway$Stubber;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Lio/mockk/MockKStubScope;
 }
 
 public abstract interface class io/mockk/MockKGateway$VerificationAcknowledger {
@@ -965,6 +990,7 @@ public final class io/mockk/MockKSettings {
 	public final fun setRelaxUnitFun (Z)V
 	public final fun setRelaxed (Z)V
 	public final fun setStackTracesAlignment (Ljava/lang/String;)V
+	public final fun setStackTracesOnVerify (Z)V
 }
 
 public final class io/mockk/MockKSettingsKt {
@@ -1062,6 +1088,7 @@ public final class io/mockk/OfTypeMatcher : io/mockk/Matcher {
 
 public final class io/mockk/Ordering : java/lang/Enum {
 	public static final field ALL Lio/mockk/Ordering;
+	public static final field ANY Lio/mockk/Ordering;
 	public static final field ORDERED Lio/mockk/Ordering;
 	public static final field SEQUENCE Lio/mockk/Ordering;
 	public static final field UNORDERED Lio/mockk/Ordering;
@@ -1092,6 +1119,17 @@ public final class io/mockk/RecordedCall {
 
 public final class io/mockk/Runs {
 	public static final field INSTANCE Lio/mockk/Runs;
+}
+
+public final class io/mockk/SameInstanceMatcher : io/mockk/Matcher {
+	public fun <init> (Ljava/lang/Object;)V
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getValueArg ()Ljava/lang/Object;
+	public fun hashCode ()I
+	public fun match (Ljava/lang/Object;)Z
+	public synthetic fun substitute (Ljava/util/Map;)Lio/mockk/Matcher;
+	public fun substitute (Ljava/util/Map;)Lio/mockk/SameInstanceMatcher;
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/mockk/StackElement {
@@ -1141,6 +1179,13 @@ public abstract interface class io/mockk/TypedMatcher {
 
 public final class io/mockk/TypedMatcher$DefaultImpls {
 	public static fun checkType (Lio/mockk/TypedMatcher;Ljava/lang/Object;)Z
+}
+
+public final class io/mockk/VarargArrayMatcher : io/mockk/Matcher {
+	public fun <init> (Lkotlin/jvm/functions/Function1;)V
+	public fun match (Ljava/lang/Object;)Z
+	public fun substitute (Ljava/util/Map;)Lio/mockk/Matcher;
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class io/mockk/VarargMatcher : io/mockk/CapturingMatcher, io/mockk/Matcher {

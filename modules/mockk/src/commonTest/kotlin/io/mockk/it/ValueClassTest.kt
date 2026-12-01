@@ -1,5 +1,6 @@
 package io.mockk.it
 
+import io.mockk.MockKException
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -7,7 +8,9 @@ import io.mockk.registerInstanceFactory
 import io.mockk.slot
 import io.mockk.spyk
 import io.mockk.verify
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertNull
 import org.junit.jupiter.api.assertTimeoutPreemptively
@@ -16,7 +19,10 @@ import java.util.UUID
 import kotlin.test.Ignore
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration as KotlinDuration
 
 class ValueClassTest {
     private val dummyValueWrapperArg get() = DummyValueWrapper(DummyValue(42))
@@ -267,14 +273,13 @@ class ValueClassTest {
     }
 
     @Test
-    @Ignore // TODO support nested value classes https://github.com/mockk/mockk/issues/859
     fun `arg is any(ValueClass), returns Wrapper`() {
         val mock =
             mockk<DummyService> {
                 every { argValueClassReturnWrapper(any()) } returns dummyValueWrapperReturn
             }
 
-        assertEquals(dummyValueWrapperArg, mock.argValueClassReturnWrapper(dummyValueClassArg))
+        assertEquals(dummyValueWrapperReturn, mock.argValueClassReturnWrapper(dummyValueClassArg))
 
         verify { mock.argValueClassReturnWrapper(dummyValueClassArg) }
     }
@@ -366,7 +371,6 @@ class ValueClassTest {
     }
 
     @Test
-    @Ignore // TODO support nested value classes https://github.com/mockk/mockk/issues/859
     fun `arg is slot(Wrapper), returns ValueClass`() {
         val slot = slot<DummyValueWrapper>()
         val mock =
@@ -408,7 +412,6 @@ class ValueClassTest {
     }
 
     @Test
-    @Ignore // TODO support nested value classes https://github.com/mockk/mockk/issues/859
     fun `arg is slot(Wrapper), answers ValueClass`() {
         val slot = slot<DummyValueWrapper>()
 
@@ -453,7 +456,6 @@ class ValueClassTest {
     }
 
     @Test
-    @Ignore // TODO support nested value classes https://github.com/mockk/mockk/issues/859
     fun `arg is slot(Wrapper), returns Wrapper`() {
         val slot = slot<DummyValueWrapper>()
         val mock =
@@ -495,7 +497,6 @@ class ValueClassTest {
     }
 
     @Test
-    @Ignore // TODO support nested value classes https://github.com/mockk/mockk/issues/859
     fun `arg is slot(Wrapper), answers Wrapper`() {
         val slot = slot<DummyValueWrapper>()
 
@@ -511,6 +512,138 @@ class ValueClassTest {
         assertEquals(dummyValueWrapperArg, slot.captured)
 
         verify { mock.argWrapperReturnWrapper(dummyValueWrapperArg) }
+    }
+
+    @Test
+    fun `any Wrapper does not match unrelated value class with same underlying type`() {
+        val mock =
+            mockk<DummyService> {
+                every { argAnyReturnString(any<DummyValueWrapper>()) } returns "wrapper"
+            }
+
+        assertEquals("wrapper", mock.argAnyReturnString(dummyValueWrapperArg))
+
+        assertFailsWith<MockKException> {
+            mock.argAnyReturnString(dummyValueClassArg)
+        }
+        assertFailsWith<MockKException> {
+            mock.argAnyReturnString(dummyValueClassArg.value)
+        }
+    }
+
+    @Test
+    fun `arg is captureNullable list Wrapper, returns String`() {
+        val captured = mutableListOf<DummyValueWrapper?>()
+        val mock =
+            mockk<DummyService> {
+                every { argNullableWrapperReturnString(captureNullable(captured)) } returns "wrapper"
+            }
+
+        assertEquals("wrapper", mock.argNullableWrapperReturnString(dummyValueWrapperArg))
+        assertEquals("wrapper", mock.argNullableWrapperReturnString(null))
+        assertEquals(listOf(dummyValueWrapperArg, null), captured)
+    }
+    // </editor-fold>
+
+    // <editor-fold desc="capture of arguments passed as Any (issue #1292)">
+
+    /** https://github.com/mockk/mockk/issues/1292 */
+    @Test
+    fun `capturing Result argument passed as Any is not boxed twice`() {
+        val mock = mockk<AnyConsumer>(relaxed = true)
+        val slot = slot<Result<Int>>()
+
+        mock.consume(Result.success(5))
+
+        verify(exactly = 1) { mock.consume(capture(slot)) }
+        assertEquals(Result.success(5), slot.captured)
+    }
+
+    /** https://github.com/mockk/mockk/issues/1292 */
+    @Test
+    fun `capturing value class argument passed as Any is not boxed twice`() {
+        val mock = mockk<AnyConsumer>(relaxed = true)
+        val slot = slot<DummyValue>()
+
+        mock.consume(dummyValueClassArg)
+
+        verify(exactly = 1) { mock.consume(capture(slot)) }
+        assertEquals(dummyValueClassArg, slot.captured)
+    }
+
+    /** https://github.com/mockk/mockk/issues/1292 */
+    @Test
+    fun `capturing nested value class argument passed as Any is not boxed twice`() {
+        val mock = mockk<AnyConsumer>(relaxed = true)
+        val slot = slot<DummyValueWrapper>()
+
+        mock.consume(dummyValueWrapperArg)
+
+        verify(exactly = 1) { mock.consume(capture(slot)) }
+        assertEquals(dummyValueWrapperArg, slot.captured)
+    }
+
+    /** https://github.com/mockk/mockk/issues/1292 */
+    @Test
+    fun `capturing plain argument passed as Any captures value as-is`() {
+        val mock = mockk<AnyConsumer>(relaxed = true)
+        val slot = slot<String>()
+
+        mock.consume("plain")
+
+        verify(exactly = 1) { mock.consume(capture(slot)) }
+        assertEquals("plain", slot.captured)
+    }
+
+    /** https://github.com/mockk/mockk/issues/1292 */
+    @Test
+    fun `stubbed capture of Result argument passed as Any is not boxed twice`() {
+        val mock = mockk<AnyConsumer>(relaxed = true)
+        val slot = slot<Result<Int>>()
+
+        every { mock.consume(capture(slot)) } returns Unit
+
+        mock.consume(Result.success(7))
+
+        assertEquals(Result.success(7), slot.captured)
+    }
+
+    /** https://github.com/mockk/mockk/issues/1292 */
+    @Test
+    fun `capturing Result argument passed as Any to a list is not boxed twice`() {
+        val mock = mockk<AnyConsumer>(relaxed = true)
+        val captured = mutableListOf<Result<Int>>()
+
+        mock.consume(Result.success(3))
+        mock.consume(Result.success(4))
+
+        verify(exactly = 2) { mock.consume(capture(captured)) }
+        assertEquals(listOf(Result.success(3), Result.success(4)), captured)
+    }
+
+    /** https://github.com/mockk/mockk/issues/1292 */
+    @Test
+    fun `capturing into nullable slot with value class argument passed as Any is not boxed twice`() {
+        val mock = mockk<AnyConsumer>(relaxed = true)
+        val slot = slot<DummyValue?>()
+
+        mock.consumeNullable(dummyValueClassArg)
+
+        verify(exactly = 1) { mock.consumeNullable(captureNullable(slot)) }
+        assertEquals(dummyValueClassArg, slot.captured)
+    }
+
+    /** https://github.com/mockk/mockk/issues/1292 */
+    @Test
+    fun `capturing nullable value class argument and null into a list passed as Any`() {
+        val mock = mockk<AnyConsumer>(relaxed = true)
+        val captured = mutableListOf<DummyValue?>()
+
+        mock.consumeNullable(dummyValueClassArg)
+        mock.consumeNullable(null)
+
+        verify(exactly = 2) { mock.consumeNullable(captureNullable(captured)) }
+        assertEquals(listOf<DummyValue?>(dummyValueClassArg, null), captured)
     }
     // </editor-fold>
 
@@ -825,6 +958,19 @@ class ValueClassTest {
     }
 
     @Test
+    fun `matcher for nullable Boolean value class stays on its own argument`() {
+        // Each iteration used to fail about half the time, so repeat to make a regression visible.
+        repeat(20) {
+            val mock = mockk<NullableBooleanValueConsumer>(relaxed = true)
+
+            mock.consume(BooleanValue(false), BooleanValue(true))
+
+            verify { mock.consume(any(), BooleanValue(true)) }
+            verify(exactly = 0) { mock.consume(BooleanValue(true), any()) }
+        }
+    }
+
+    @Test
     fun `spy class returning value class not boxed due to cast to another type`() {
         val f = spyk<DummyService>()
         val result = f.returnValueClassNotInlined() as DummyValue
@@ -897,6 +1043,31 @@ class ValueClassTest {
     }
 
     @Test
+    fun `matchers work for validated value class arguments without an instance factory`() {
+        val mock = mockk<AccountTransfer>()
+        val source = AccountId("acct:source")
+        val destination = AccountId("acct:destination")
+
+        every { mock.transfer(eq(source), any()) } returns true
+
+        assertTrue(mock.transfer(source, destination))
+        assertFailsWith<MockKException> { mock.transfer(destination, source) }
+        verify(exactly = 1) { mock.transfer(eq(source), any()) }
+    }
+
+    @Test
+    fun `matchers support nested value classes with a nullable inner value`() {
+        val mock = mockk<NestedAccountConsumer>()
+        val value = NestedAccountId(OptionalAccountNumber(DummyValue(44)))
+
+        every { mock.consume(any()) } returns true
+
+        assertTrue(mock.consume(value))
+        assertTrue(mock.consume(NestedAccountId(OptionalAccountNumber(null))))
+        verify(exactly = 2) { mock.consume(any()) }
+    }
+
+    @Test
     fun `instance factory is called for value class argument with any() matcher`() {
         var factoryCalled = false
         registerInstanceFactory {
@@ -918,8 +1089,178 @@ class ValueClassTest {
             "Instance factory should have been called when `any()` is used with a value class and a factory is registered.",
         )
     }
+    // </editor-fold>
+
+    // <editor-fold desc="nullable, unsigned and Duration return types">
+
+    /** https://github.com/mockk/mockk/issues/1338 */
+    @Test
+    fun `suspend function returning nullable non-primitive value class, returns value class`() {
+        val mock =
+            mockk<SuspendNonPrimitiveClassProvider> {
+                coEvery { provideTestClass() } returns NonPrimitiveValueTestClass("hello")
+            }
+
+        val result = runBlocking { mock.provideTestClass() }
+
+        assertEquals(NonPrimitiveValueTestClass("hello"), result)
+    }
+
+    /** https://github.com/mockk/mockk/issues/1338 */
+    @Test
+    fun `suspend function returning nullable non-primitive value class, returns null`() {
+        val mock =
+            mockk<SuspendNonPrimitiveClassProvider> {
+                coEvery { provideTestClass() } returns null
+            }
+
+        val result = runBlocking { mock.provideTestClass() }
+
+        assertNull(result)
+    }
+
+    /** https://github.com/mockk/mockk/issues/1248 */
+    @Test
+    fun `Duration property, returns duration`() {
+        val mock =
+            mockk<DurationPropertyProvider> {
+                every { myDuration } returns 5.minutes
+            }
+
+        assertEquals(5.minutes, mock.myDuration)
+    }
+
+    /** https://github.com/mockk/mockk/issues/1248 */
+    @Test
+    fun `Duration property, consumed by suspend delay`() {
+        val mock =
+            mockk<DurationPropertyProvider> {
+                every { myDuration } returns 5.minutes
+            }
+
+        runTest {
+            delay(mock.myDuration)
+        }
+
+        assertEquals(5.minutes, mock.myDuration)
+    }
+
+    /** https://github.com/mockk/mockk/issues/1248 */
+    @Test
+    fun `nullable Duration property, returns duration`() {
+        val mock =
+            mockk<DurationPropertyProvider> {
+                every { nullableDuration } returns 5.minutes
+            }
+
+        assertEquals(5.minutes, mock.nullableDuration)
+    }
+
+    /** https://github.com/mockk/mockk/issues/1248 */
+    @Test
+    fun `nullable Duration property, returns null`() {
+        val mock =
+            mockk<DurationPropertyProvider> {
+                every { nullableDuration } returns null
+            }
+
+        assertNull(mock.nullableDuration)
+    }
+
+    /** https://github.com/mockk/mockk/issues/1226 */
+    @Test
+    fun `UInt property, returns value`() {
+        val mock =
+            mockk<UIntPropertyHolder> {
+                every { bar } returns 5u
+            }
+
+        assertEquals(5u, mock.bar)
+    }
+
+    /** https://github.com/mockk/mockk/issues/1226 */
+    @Test
+    fun `ULong property, returns value`() {
+        val mock =
+            mockk<ULongPropertyHolder> {
+                every { bar } returns 5uL
+            }
+
+        assertEquals(5uL, mock.bar)
+    }
+
+    /** https://github.com/mockk/mockk/issues/1031 */
+    @Test
+    fun `nullable unsigned properties on interface, return value and null`() {
+        val valueMock =
+            mockk<NullableUnsignedPropertyProvider> {
+                every { nullableBar } returns 1u
+                every { nullableLongBar } returns 1uL
+            }
+
+        assertEquals(1u, valueMock.nullableBar)
+        assertEquals(1uL, valueMock.nullableLongBar)
+
+        val nullMock =
+            mockk<NullableUnsignedPropertyProvider> {
+                every { nullableBar } returns null
+                every { nullableLongBar } returns null
+            }
+
+        assertNull(nullMock.nullableBar)
+        assertNull(nullMock.nullableLongBar)
+    }
+
+    /** https://github.com/mockk/mockk/issues/1031 */
+    @Test
+    fun `relaxed mock of data class with nullable unsigned properties does not hang`() {
+        assertTimeoutPreemptively(Duration.ofSeconds(10)) {
+            val mock = mockk<NullableUnsignedData>(relaxed = true)
+
+            every { mock.foo } returns 1u
+            every { mock.longFoo } returns 1uL
+            every { mock.byteFoo } returns 1u.toUByte()
+            every { mock.shortFoo } returns 1u.toUShort()
+
+            assertEquals(1u, mock.foo)
+            assertEquals(1uL, mock.longFoo)
+            assertEquals(1u.toUByte(), mock.byteFoo)
+            assertEquals(1u.toUShort(), mock.shortFoo)
+        }
+    }
+    // </editor-fold>
 
     companion object {
+        @JvmInline
+        value class AccountId(
+            val value: String,
+        ) {
+            init {
+                require(value.startsWith("acct:"))
+            }
+        }
+
+        interface AccountTransfer {
+            fun transfer(
+                source: AccountId,
+                destination: AccountId,
+            ): Boolean
+        }
+
+        @JvmInline
+        value class OptionalAccountNumber(
+            val value: DummyValue?,
+        )
+
+        @JvmInline
+        value class NestedAccountId(
+            val value: OptionalAccountNumber,
+        )
+
+        interface NestedAccountConsumer {
+            fun consume(accountId: NestedAccountId): Boolean
+        }
+
         @JvmInline
         value class MyToken(
             val raw: String,
@@ -931,6 +1272,12 @@ class ValueClassTest {
 
         interface UserOfMyToken {
             fun useMyToken(myToken: MyToken)
+        }
+
+        interface AnyConsumer {
+            fun consume(value: Any)
+
+            fun consumeNullable(value: Any?)
         }
 
         // Test case for nullable value class
@@ -961,6 +1308,18 @@ class ValueClassTest {
 
         interface ValueClassWithOptionalReturn {
             fun something(data: ValueClassId): ValueClassId?
+        }
+
+        @JvmInline
+        value class BooleanValue(
+            val value: Boolean,
+        )
+
+        interface NullableBooleanValueConsumer {
+            fun consume(
+                first: BooleanValue?,
+                second: BooleanValue?,
+            )
         }
 
         @JvmInline
@@ -1006,6 +1365,10 @@ class ValueClassTest {
 
             fun argValueClassReturnValueClass(valueClass: DummyValue): DummyValue = DummyValue(0)
 
+            fun argAnyReturnString(value: Any): String = value.toString()
+
+            fun argNullableWrapperReturnString(wrapper: DummyValueWrapper?): String = wrapper.toString()
+
             fun argComplexValueClassReturnComplexValueClass(complexValue: ComplexValue): ComplexValue =
                 ComplexValue(UUID.fromString("7dea337b-ce0b-4e25-9788-79e708aadc33"))
 
@@ -1038,5 +1401,40 @@ class ValueClassTest {
 
             fun nullableNestedComplexValueClass(): DummyComplexValueWrapper? = null
         }
+
+        // Test case for issue #1338 - suspend function returning a nullable non-primitive value class
+        interface SuspendNonPrimitiveClassProvider {
+            suspend fun provideTestClass(): NonPrimitiveValueTestClass?
+        }
+
+        // Test case for issue #1248 - kotlin.time.Duration property returns
+        interface DurationPropertyProvider {
+            val myDuration: KotlinDuration
+
+            val nullableDuration: KotlinDuration?
+        }
+
+        // Test case for issue #1226 - unsigned property returns
+        class UIntPropertyHolder(
+            val bar: UInt,
+        )
+
+        class ULongPropertyHolder(
+            val bar: ULong,
+        )
+
+        interface NullableUnsignedPropertyProvider {
+            val nullableBar: UInt?
+
+            val nullableLongBar: ULong?
+        }
+
+        // Test case for issue #1031 - nullable unsigned properties on a data class
+        data class NullableUnsignedData(
+            val foo: UInt? = null,
+            val longFoo: ULong? = null,
+            val byteFoo: UByte? = null,
+            val shortFoo: UShort? = null,
+        )
     }
 }

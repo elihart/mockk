@@ -2,7 +2,6 @@ package io.mockk
 
 import io.mockk.InternalPlatformDsl.toArray
 import io.mockk.InternalPlatformDsl.toStr
-import io.mockk.core.ValueClassSupport.boxedClass
 import io.mockk.core.ValueClassSupport.boxedValue
 import kotlin.math.min
 import kotlin.reflect.KClass
@@ -26,7 +25,7 @@ data class EqMatcher<in T : Any>(
                     false
                 } else {
                     val unboxedArg = InternalPlatformDsl.unboxChar(arg).boxedValue
-                    InternalPlatformDsl.deepEquals(unboxedArg, value)
+                    matchesValue(unboxedArg, value)
                 }
             }
         return if (inverse) !result else result
@@ -40,6 +39,52 @@ data class EqMatcher<in T : Any>(
         } else {
             "${if (inverse) "nonEq" else "eq"}(${value.toStr()})"
         }
+
+    companion object {
+        // A primitive array keeps the per-thread value independent of the application's class loader.
+        private val comparisonDepth = InternalPlatformDsl.threadLocal { IntArray(1) }
+
+        /** Whether an equality matcher is comparing arguments on the current thread. */
+        val isComparingArguments: Boolean get() = comparisonDepth.value[0] != 0
+
+        private fun matchesValue(
+            actual: Any?,
+            expected: Any?,
+        ): Boolean {
+            if (actual === expected) return true
+            val depth = comparisonDepth.value
+            depth[0]++
+            return try {
+                InternalPlatformDsl.deepEquals(actual, expected)
+            } finally {
+                depth[0]--
+            }
+        }
+    }
+}
+
+/**
+ * Matcher that checks reference equality without calling equals/hashCode/toString on the value.
+ *
+ * Useful for matching mocked constructor arguments (e.g., with constructedWith),
+ * where invoking equals/hashCode/toString on a mock can cause extra recorded calls.
+ */
+class SameInstanceMatcher<T : Any>(
+    val valueArg: T,
+) : Matcher<T> {
+    override fun match(arg: T?): Boolean = arg === valueArg
+
+    override fun substitute(map: Map<Any, Any>) = SameInstanceMatcher(valueArg.internalSubstitute(map))
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is SameInstanceMatcher<*>) return false
+        return other.valueArg === valueArg
+    }
+
+    override fun hashCode(): Int = InternalPlatformDsl.identityHashCode(valueArg)
+
+    override fun toString(): String = "sameInstance(${valueArg::class.simpleName}@${hashCode()})"
 }
 
 /**
@@ -145,7 +190,11 @@ data class CaptureNullableMatcher<T : Any>(
 
     @Suppress("UNCHECKED_CAST")
     override fun capture(arg: Any?) {
-        captureList.add(arg as T?)
+        if (arg == null) {
+            captureList.add(null)
+        } else {
+            captureList.add(InternalPlatformDsl.boxCast(argumentType, arg))
+        }
     }
 
     override fun match(arg: T?): Boolean = true
@@ -445,6 +494,14 @@ data class ArrayMatcher<in T : Any>(
     override fun toString(): String = matchers.joinToString(prefix = "[", postfix = "]")
 }
 
+class VarargArrayMatcher(
+    private val predicate: (Array<*>) -> Boolean,
+) : Matcher<Any> {
+    override fun match(arg: Any?): Boolean = arg != null && predicate(arg.toArray())
+
+    override fun toString(): String = "varargArray()"
+}
+
 data class VarargMatcher<T : Any>(
     private val all: Boolean,
     private val matcher: MockKMatcherScope.MockKVarargScope.(T?) -> Boolean,
@@ -555,16 +612,6 @@ data class AnyTypedMatcher(
 ) : Matcher<Any>,
     TypedMatcher,
     EquivalentMatcher {
-    private val underlyingBoxed: KClass<*>? by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        if (!argumentType.isValue) return@lazy null
-        argumentType.constructors
-            .firstOrNull()
-            ?.parameters
-            ?.singleOrNull()
-            ?.type
-            ?.classifier as? KClass<*>
-    }
-
     override fun match(arg: Any?): Boolean = true
 
     override fun equivalent(): Matcher<Any> = this
@@ -573,23 +620,7 @@ data class AnyTypedMatcher(
         if (arg == null) return true
         if (argumentType.simpleName == null) return true
 
-        if (argumentType.isInstance(arg)) return true
-
-        val expectedBoxed = argumentType.boxedClass
-        if (expectedBoxed.isInstance(arg)) return true
-
-        val normalizedArg = arg.boxedValue
-        if (argumentType.isInstance(normalizedArg)) return true
-        if (expectedBoxed.isInstance(normalizedArg)) return true
-
-        val ub = underlyingBoxed
-        if (ub != null) {
-            val ubBoxed = ub.boxedClass
-            if (ubBoxed.isInstance(arg)) return true
-            if (ubBoxed.isInstance(normalizedArg)) return true
-        }
-
-        return false
+        return argumentType.valueClassAwareIsInstance(arg, null)
     }
 
     override fun toString(): String = "any<${argumentType.simpleName}>()"

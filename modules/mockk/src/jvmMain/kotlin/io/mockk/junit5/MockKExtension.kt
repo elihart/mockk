@@ -4,6 +4,7 @@ import io.mockk.MockKAnnotations
 import io.mockk.MockKException
 import io.mockk.checkUnnecessaryStub
 import io.mockk.clearAllMocks
+import io.mockk.clearAllStubsFromMemory
 import io.mockk.confirmVerified
 import io.mockk.impl.annotations.AdditionalInterface
 import io.mockk.impl.annotations.InjectMockKs
@@ -16,6 +17,7 @@ import io.mockk.unmockkAll
 import org.junit.jupiter.api.TestInstance
 import org.junit.jupiter.api.extension.AfterAllCallback
 import org.junit.jupiter.api.extension.AfterEachCallback
+import org.junit.jupiter.api.extension.BeforeAllCallback
 import org.junit.jupiter.api.extension.ExtensionContext
 import org.junit.jupiter.api.extension.ParameterContext
 import org.junit.jupiter.api.extension.ParameterResolver
@@ -24,7 +26,6 @@ import java.lang.annotation.Inherited
 import java.lang.reflect.AnnotatedElement
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Parameter
-import java.util.Optional
 import kotlin.reflect.KClass
 import kotlin.reflect.jvm.javaConstructor
 
@@ -40,6 +41,10 @@ import kotlin.reflect.jvm.javaConstructor
  * [unmockkAll] will not be called if the [KeepMocks] annotation is present or if the `mockk.junit.extension.keepmocks`
  * Gradle property is set to `true`.
  *
+ * With the [ReleaseMocks] annotation or the `mockk.junit.extension.releaseMocks` property set to `true`,
+ * [clearAllStubsFromMemory] is called at the same point for the mocks created on the test thread, so they can be
+ * garbage collected. Released mocks can no longer be used, so mocks shared across tests need [KeepMocks] instead.
+ *
  * Usage: declare `@ExtendWith(MockKExtension::class)` on a test class.
  *
  * Alternatively `–Djunit.extensions.autodetection.enabled=true` may be placed on a command line.
@@ -47,6 +52,7 @@ import kotlin.reflect.jvm.javaConstructor
 class MockKExtension :
     TestInstancePostProcessor,
     ParameterResolver,
+    BeforeAllCallback,
     AfterEachCallback,
     AfterAllCallback {
     private val cache = mutableMapOf<KClass<out Any>, Any>()
@@ -141,7 +147,16 @@ class MockKExtension :
         testInstance: Any,
         context: ExtensionContext,
     ) {
-        MockKAnnotations.init(testInstance)
+        MockKAnnotations.init(testInstance, useDependencyOrder = context.useDependencyOrder)
+    }
+
+    override fun beforeAll(context: ExtensionContext) {
+        // confirmVerified() checks every mock, so calls recorded before this class started
+        // (e.g. by a test class not using this extension) must not count. Solves Issue #1493.
+        // A PER_CLASS enclosing class checks its calls in its own afterAll, so they must not be cleared here.
+        if (context.confirmVerification && !context.requireParallelTesting && !context.hasPerClassEnclosingClass) {
+            clearAllMocks(answers = false, childMocks = false)
+        }
     }
 
     override fun afterEach(context: ExtensionContext) {
@@ -173,6 +188,10 @@ class MockKExtension :
             // Clear all mocks after missed verifications or unnecessary stubs. Solves Issue #963.
             if (!context.keepMocks && !context.requireParallelTesting) {
                 clearAllMocks()
+                // A PER_CLASS enclosing instance and its mocks outlive this test; its own afterAll releases them.
+                if (context.releaseMocks && !context.hasPerClassEnclosingClass) {
+                    clearAllStubsFromMemory(currentThreadOnly = true)
+                }
             }
         }
     }
@@ -180,45 +199,58 @@ class MockKExtension :
     private val ExtensionContext.isTestInstanceLifecyclePerMethod: Boolean
         get() = testInstanceLifecycle.map { it == TestInstance.Lifecycle.PER_METHOD }.orElse(true)
 
+    /**
+     * True if this context is inside a `@Nested` class whose enclosing class (at any level) is PER_CLASS. That
+     * enclosing instance outlives this context, so cleanup of its mocks waits for the enclosing class's afterAll,
+     * the same as for the tests of a PER_CLASS class.
+     */
+    private val ExtensionContext.hasPerClassEnclosingClass: Boolean
+        get() =
+            generateSequence(this) { it.parent.orElse(null) }
+                // Class contexts only: skips test method contexts, and the template context of e.g. a @RepeatedTest.
+                .filter { it.testClass.isPresent && it.testMethod.isEmpty }
+                .drop(1) // This context's own class
+                .any { it.testInstanceLifecycle.orElse(null) == TestInstance.Lifecycle.PER_CLASS }
+
     private val ExtensionContext.keepMocks: Boolean
         get() =
-            testClass.keepMocks || testMethod.keepMocks ||
-                getConfigurationParameter(KEEP_MOCKS_PROPERTY).map { it.toBoolean() }.orElse(false)
+            isEnabled(KeepMocks::class.java, KEEP_MOCKS_PROPERTY) ||
+                testMethod.map { it.hasAnnotationRecursive(KeepMocks::class.java) }.orElse(false)
 
-    private val Optional<out AnnotatedElement>.keepMocks
-        get() =
-            map { it.hasAnnotationRecursive(KeepMocks::class.java) }
-                .orElse(false)
+    private val ExtensionContext.releaseMocks: Boolean
+        get() = isEnabled(ReleaseMocks::class.java, RELEASE_MOCKS_PROPERTY)
 
     private val ExtensionContext.confirmVerification: Boolean
-        get() =
-            testClass.confirmVerification ||
-                getConfigurationParameter(CONFIRM_VERIFICATION_PROPERTY).map { it.toBoolean() }.orElse(false)
-
-    private val Optional<out AnnotatedElement>.confirmVerification
-        get() =
-            map { it.hasAnnotationRecursive(ConfirmVerification::class.java) }
-                .orElse(false)
+        get() = isEnabled(ConfirmVerification::class.java, CONFIRM_VERIFICATION_PROPERTY)
 
     private val ExtensionContext.checkUnnecessaryStub: Boolean
-        get() =
-            testClass.checkUnnecessaryStub ||
-                getConfigurationParameter(CHECK_UNNECESSARY_STUB_PROPERTY).map { it.toBoolean() }.orElse(false)
-
-    private val Optional<out AnnotatedElement>.checkUnnecessaryStub
-        get() =
-            map { it.hasAnnotationRecursive(CheckUnnecessaryStub::class.java) }
-                .orElse(false)
+        get() = isEnabled(CheckUnnecessaryStub::class.java, CHECK_UNNECESSARY_STUB_PROPERTY)
 
     private val ExtensionContext.requireParallelTesting: Boolean
-        get() =
-            testClass.requireParallelTesting ||
-                getConfigurationParameter(REQUIRE_PARALLEL_TESTING).map { it.toBoolean() }.orElse(false)
+        get() = isEnabled(RequireParallelTesting::class.java, REQUIRE_PARALLEL_TESTING)
 
-    private val Optional<out AnnotatedElement>.requireParallelTesting
-        get() =
-            map { it.hasAnnotationRecursive(RequireParallelTesting::class.java) }
-                .orElse(false)
+    private val ExtensionContext.useDependencyOrder: Boolean
+        get() = isEnabled(UseDependencyOrder::class.java, USE_DEPENDENCY_ORDER_PROPERTY)
+
+    /**
+     * True if the test class, or any class it is `@Nested` in, has [annotation], or if [property] is `true`.
+     */
+    private fun ExtensionContext.isEnabled(
+        annotation: Class<out Annotation>,
+        property: String,
+    ): Boolean =
+        testClassAndEnclosingTestClasses().any { it.hasAnnotationRecursive(annotation) } ||
+            getConfigurationParameter(property).map { it.toBoolean() }.orElse(false)
+
+    /**
+     * The test class of this context and of every parent context. For a test in a `@Nested` class this is the
+     * nested class followed by each enclosing class. [Class.getEnclosingClass] is not used, because a static nested
+     * class runs as a standalone test class and must not pick up its outer class's annotations.
+     */
+    private fun ExtensionContext.testClassAndEnclosingTestClasses(): Sequence<Class<*>> =
+        generateSequence(this) { it.parent.orElse(null) }
+            .mapNotNull { it.testClass.orElse(null) }
+            .distinct()
 
     /***
      * Prevent calling [unmockkAll] after each test execution
@@ -227,6 +259,15 @@ class MockKExtension :
     @Retention(AnnotationRetention.RUNTIME)
     @Target(AnnotationTarget.CLASS, AnnotationTarget.FUNCTION)
     annotation class KeepMocks
+
+    /***
+     * Release the mocks created on the test thread from memory where [clearAllMocks] is called; they cannot be used
+     * afterwards. [KeepMocks] and [RequireParallelTesting] disable it.
+     */
+    @Inherited
+    @Retention(AnnotationRetention.RUNTIME)
+    @Target(AnnotationTarget.CLASS)
+    annotation class ReleaseMocks
 
     @Inherited
     @Retention(AnnotationRetention.RUNTIME)
@@ -246,11 +287,18 @@ class MockKExtension :
     @Target(AnnotationTarget.CLASS)
     annotation class RequireParallelTesting
 
+    @Inherited
+    @Retention(AnnotationRetention.RUNTIME)
+    @Target(AnnotationTarget.CLASS)
+    annotation class UseDependencyOrder
+
     companion object {
         const val KEEP_MOCKS_PROPERTY = "mockk.junit.extension.keepmocks"
+        const val RELEASE_MOCKS_PROPERTY = "mockk.junit.extension.releaseMocks"
         const val CONFIRM_VERIFICATION_PROPERTY = "mockk.junit.extension.confirmverification"
         const val CHECK_UNNECESSARY_STUB_PROPERTY = "mockk.junit.extension.checkUnnecessaryStub"
         const val REQUIRE_PARALLEL_TESTING = "mockk.junit.extension.requireParallelTesting"
+        const val USE_DEPENDENCY_ORDER_PROPERTY = "mockk.junit.extension.useDependencyOrder"
     }
 }
 

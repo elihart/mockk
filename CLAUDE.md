@@ -41,17 +41,17 @@ When the user asks to "push," they mean to `airbnb-fork`. Local `airbnb` is set 
 
 ## How to publish a SNAPSHOT (manual; CI does NOT publish for us)
 
-Apps CI consumes `1.14.9-airbnb<N>-SNAPSHOT` from the airbnb internal Maven repo, which is
+Apps CI consumes `1.14.13-airbnb<N>-SNAPSHOT` from the airbnb internal Maven repo, which is
 populated **only by manual local Gradle invocation**. Steps:
 
-1. Bump `version` in `gradle.properties` to the next `1.14.9-airbnb<N>-SNAPSHOT`.
+1. Bump `version` in `gradle.properties` to the next `1.14.13-airbnb<N>-SNAPSHOT`.
 2. From the fork root:
    ```
    ANDROID_HOME=/Users/elihart/Library/Android/sdk \
      ./gradlew publishAllPublicationsToAirbnbArtifactoryRepository
    ```
 3. Verify the artifact lands at:
-   `https://artifactory.d.musta.ch/artifactory/maven-airbnb-snapshots/io/mockk/mockk/1.14.9-airbnb<N>-SNAPSHOT/`
+   `https://artifactory.d.musta.ch/artifactory/maven-airbnb-snapshots/io/mockk/mockk/1.14.13-airbnb<N>-SNAPSHOT/`
 4. In the apps repo, bump `mockkVersion` in `android/dependencies.gradle` and update both
    lockfiles (`android/airbnb/gradle.lockfile`, `android/airbnb/formattedLockFile.yaml`).
 

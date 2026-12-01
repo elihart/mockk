@@ -3,8 +3,10 @@ package io.mockk.impl.stub
 import io.mockk.Answer
 import io.mockk.BackingFieldValueProvider
 import io.mockk.Call
+import io.mockk.ConstantAnswer
 import io.mockk.EqMatcher
 import io.mockk.InternalPlatformDsl
+import io.mockk.InternalPlatformDsl.toStr
 import io.mockk.Invocation
 import io.mockk.InvocationMatcher
 import io.mockk.MethodDescription
@@ -14,6 +16,7 @@ import io.mockk.NullCheckMatcher
 import io.mockk.StackElement
 import io.mockk.impl.InternalPlatform
 import io.mockk.impl.InternalPlatform.customComputeIfAbsent
+import io.mockk.impl.WeakRef
 import io.mockk.impl.log.Logger
 import kotlin.reflect.KClass
 
@@ -35,8 +38,10 @@ open class MockKStub(
     private val recordedCalls = InternalPlatform.synchronizedMutableList<Invocation>()
     private val recordedCallsByMethod =
         InternalPlatform.synchronizedMutableMap<MethodDescription, MutableList<Invocation>>()
+    private val recordedFunctionReturns = lazy { InternalPlatform.weakMap<Invocation, WeakRef>() }
     private val exclusions = InternalPlatform.synchronizedMutableList<InvocationMatcher>()
     private val verifiedCalls = InternalPlatform.synchronizedMutableList<Invocation>()
+    private val unansweredCalls = InternalPlatform.synchronizedMutableList<Invocation>()
 
     lateinit var hashCodeStr: String
 
@@ -50,26 +55,59 @@ open class MockKStub(
         answers.add(invocationAnswer)
     }
 
-    override fun answer(invocation: Invocation): Any? {
+    override fun answer(invocation: Invocation): Any? = answerWithRecordStep(invocation) {}
+
+    override fun answerWithRecordStep(
+        invocation: Invocation,
+        recordCallStep: () -> Unit,
+    ): Any? = answerWithSelectedAnswer(invocation) { recordCallStep() }
+
+    internal fun answerAndRecord(invocation: Invocation): Any? =
+        answerWithSelectedAnswer(invocation) { answer ->
+            val recorded = invocation.copy(originalCall = { null })
+            val function = (answer as? ConstantAnswer<*>)?.constantValue as? Function<*>
+            recordCall(recorded, function)
+        }
+
+    private fun answerWithSelectedAnswer(
+        invocation: Invocation,
+        recordCallStep: (Answer<*>?) -> Unit,
+    ): Any? {
         val invocationAndMatcher =
             InternalPlatform.synchronized(answers) {
                 answers
                     .findLast { it.matcher.match(invocation) }
                     ?.also { it.usageCount++ }
-            } ?: return defaultAnswer(invocation)
+            }
+
+        if (invocationAndMatcher == null) {
+            recordCallStep(null)
+            return defaultAnswer(invocation)
+        }
 
         return with(invocationAndMatcher) {
-            matcher.captureAnswer(invocation)
+            try {
+                matcher.captureAnswer(invocation)
 
-            val call =
-                Call(
-                    invocation.method.returnType,
-                    invocation,
-                    matcher,
-                    invocation.fieldValueProvider,
-                )
+                // The call becomes visible to verifiers only after its capture slots are
+                // filled: verify(timeout) polls the recorded-calls lists and is woken by the
+                // recording, so it can never pass while the captured arguments are still
+                // missing (issue #1169).
+                recordCallStep(answer)
 
-            answer.answer(call)
+                val call =
+                    Call(
+                        invocation.method.returnType,
+                        invocation,
+                        matcher,
+                        invocation.fieldValueProvider,
+                    )
+
+                answer.answer(call)
+            } catch (ex: Exception) {
+                markCallUnanswered(invocation)
+                throw ex
+            }
         }
     }
 
@@ -102,9 +140,25 @@ open class MockKStub(
                     childMockK(invocation.allEqMatcher(), invocation.method.returnType)
                 }
             } else {
-                val configuredAnswers = answers.map { it.matcher.toString() }.joinToString(separator = "\n") { it }
+                val signature = invocation.method.typedSignature()
+                val configuredAnswers =
+                    answers.joinToString(separator = "\n") { answer ->
+                        val matcher = answer.matcher
+                        gatewayAccess.safeToString.exec {
+                            "${matcher.self}.${matcher.method.name}(${matcher.args.joinToString(
+                                ", ",
+                            )}) [${matcher.method.typedSignature()}]"
+                        }
+                    }
+                markCallUnanswered(invocation)
                 throw MockKException(
-                    "no answer found for ${gatewayAccess.safeToString.exec { invocation.toString() }}" +
+                    "no answer found for ${
+                        gatewayAccess.safeToString.exec {
+                            "${invocation.self}.${invocation.method.name}(${invocation.args.joinToString(
+                                ", ",
+                            ) { it.toStr() }}) [$signature]"
+                        }
+                    }" +
                         " among the configured answers: ($configuredAnswers)",
                 )
             }
@@ -118,7 +172,12 @@ open class MockKStub(
             else -> false
         }
 
-    override fun recordCall(invocation: Invocation) {
+    override fun recordCall(invocation: Invocation) = recordCall(invocation, null)
+
+    private fun recordCall(
+        invocation: Invocation,
+        function: Function<*>?,
+    ) {
         val record =
             when {
                 checkExcluded(invocation) -> {
@@ -133,6 +192,10 @@ open class MockKStub(
             recordedCalls.add(invocation)
 
             InternalPlatform.synchronized(recordedCallsByMethod) {
+                // Publish the selected constant with the method record that verification reads.
+                if (function != null) {
+                    recordedFunctionReturns.value[invocation] = InternalPlatform.weakRef(function)
+                }
                 recordedCallsByMethod
                     .getOrPut(invocation.method) { mutableListOf() }
                     .add(invocation)
@@ -156,6 +219,36 @@ open class MockKStub(
     override fun allRecordedCalls(method: MethodDescription): List<Invocation> {
         InternalPlatform.synchronized(recordedCallsByMethod) {
             return recordedCallsByMethod[method]?.toList() ?: listOf()
+        }
+    }
+
+    internal fun callsExceptThoseReturningFunction(
+        method: MethodDescription,
+        function: Any,
+    ): List<Invocation> =
+        InternalPlatform.synchronized(recordedCallsByMethod) {
+            val calls = recordedCallsByMethod[method].orEmpty()
+            if (recordedFunctionReturns.isInitialized()) {
+                calls.filterNot { recordedFunctionReturns.value[it]?.value === function }
+            } else {
+                calls.toList()
+            }
+        }
+
+    /**
+     * Marks [invocation] as reached-but-unanswered: it either found no stubbed answer
+     * (and the mock is not relaxed, see [defaultAnswer]) or its matched answer threw
+     * during execution (see [answer]). Purely informational: the ordered/sequence
+     * verifiers use it to append a divergence hint to failure messages (issue #959),
+     * it never affects matching or pass/fail decisions.
+     */
+    private fun markCallUnanswered(invocation: Invocation) {
+        unansweredCalls.add(invocation)
+    }
+
+    internal fun allUnansweredCalls(): List<Invocation> {
+        InternalPlatform.synchronized(unansweredCalls) {
+            return unansweredCalls.toList()
         }
     }
 
@@ -192,12 +285,30 @@ open class MockKStub(
                         .filter(matcher::match)
                         .forEach { verifiedCalls.remove(it) }
                 }
+
+                InternalPlatform.synchronized(unansweredCalls) {
+                    unansweredCalls
+                        .filter(matcher::match)
+                        .forEach { unansweredCalls.remove(it) }
+                }
             }
         }
     }
 
     override fun markCallVerified(invocation: Invocation) {
         verifiedCalls.add(invocation)
+    }
+
+    override fun markAnswerUsed(matcher: InvocationMatcher) {
+        InternalPlatform.synchronized(answers) {
+            answers.lastOrNull { it.matcher == matcher }?.let { it.usageCount++ }
+        }
+    }
+
+    override fun markAnswerLenient(matcher: InvocationMatcher) {
+        InternalPlatform.synchronized(answers) {
+            answers.lastOrNull { it.matcher == matcher }?.lenient = true
+        }
     }
 
     override fun verifiedCalls(): List<Invocation> {
@@ -209,6 +320,14 @@ open class MockKStub(
     override fun matcherUsages(): Map<InvocationMatcher, Int> =
         InternalPlatform.synchronized(answers) {
             answers.associate { it.matcher to it.usageCount }
+        }
+
+    override fun lenientMatchers(): Set<InvocationMatcher> =
+        InternalPlatform.synchronized(answers) {
+            answers
+                .filter { it.lenient }
+                .map { it.matcher }
+                .toSet()
         }
 
     override fun toStr() = "${type.simpleName}($name)"
@@ -230,6 +349,8 @@ open class MockKStub(
                 }
             }
         }
+
+    internal fun getChildrenKeys() = childs.values
 
     private fun childName(name: String): String {
         val result = childOfRegex.matchEntire(name)
@@ -296,27 +417,24 @@ open class MockKStub(
     }
 
     override fun clear(options: MockKGateway.ClearOptions) {
-        // Skip clear() on already-empty collections. Most short-lived mocks never populate
-        // answers, childs, verifiedCalls, or exclusions; entering .clear() on each of them takes
-        // synchronized-wrapper locks even when there is nothing to remove.
-        if (options.answers && this.answers.isNotEmpty()) {
+        if (options.answers) {
             this.answers.clear()
         }
         if (options.recordedCalls) {
-            if (this.recordedCalls.isNotEmpty()) {
-                this.recordedCalls.clear()
+            this.recordedCalls.clear()
+            InternalPlatform.synchronized(recordedCallsByMethod) {
+                recordedCallsByMethod.clear()
+                if (recordedFunctionReturns.isInitialized()) recordedFunctionReturns.value.clear()
             }
-            if (this.recordedCallsByMethod.isNotEmpty()) {
-                this.recordedCallsByMethod.clear()
-            }
+            this.unansweredCalls.clear()
         }
-        if (options.childMocks && this.childs.isNotEmpty()) {
+        if (options.childMocks) {
             this.childs.clear()
         }
-        if (options.verificationMarks && this.verifiedCalls.isNotEmpty()) {
+        if (options.verificationMarks) {
             this.verifiedCalls.clear()
         }
-        if (options.exclusionRules && this.exclusions.isNotEmpty()) {
+        if (options.exclusionRules) {
             this.exclusions.clear()
         }
     }
@@ -329,6 +447,7 @@ open class MockKStub(
         val matcher: InvocationMatcher,
         val answer: Answer<*>,
         var usageCount: Int,
+        var lenient: Boolean = false,
     )
 
     protected fun Invocation.allEqMatcher() =
@@ -345,7 +464,22 @@ open class MockKStub(
             false,
         )
 
+    private fun MethodDescription.typedSignature(): String =
+        "$name(${paramTypes.joinToString(
+            ", ",
+        ) { it.simpleName ?: it.toString() }}): ${returnType.simpleName ?: returnType.toString()}${if (returnTypeNullable) "?" else ""}"
+
     override fun dispose() {
+        // Child mocks are released together with their parent: when the parent stub is
+        // disposed (e.g. by `unmockkAll` for an object or static mock) the children
+        // become unreachable, but their stubs still own the agent-level class
+        // transformation of the child type, which is never cancelled and leaks
+        // interception records for classes such as `java.util.HashMap` (issue #1289).
+        InternalPlatform.synchronized(childs) {
+            for (childMock in childs.values) {
+                gatewayAccess.stubRepository.remove(childMock)?.dispose()
+            }
+        }
         clear(
             MockKGateway.ClearOptions(
                 answers = true,

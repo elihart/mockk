@@ -1,5 +1,6 @@
 package io.mockk.proxy.jvm
 
+import io.mockk.proxy.MockKAgentException
 import io.mockk.proxy.MockKAgentLogger
 import io.mockk.proxy.MockKInstantiatior
 import io.mockk.proxy.jvm.transformation.CacheKey
@@ -10,6 +11,7 @@ import org.objenesis.instantiator.ObjectInstantiator
 import java.lang.reflect.Modifier
 import java.util.Collections.synchronizedMap
 import java.util.WeakHashMap
+import kotlin.Metadata
 
 class ObjenesisInstantiator(
     private val log: MockKAgentLogger,
@@ -25,12 +27,24 @@ class ObjenesisInstantiator(
         if (cls == Any::class.java) {
             @Suppress("UNCHECKED_CAST")
             return Any() as T
+        } else if (HiddenClasses.isHidden(cls)) {
+            // A hidden class cannot be instantiated by name: the JVM resolves the target of
+            // the serialization-based instantiator by name and fails with NoClassDefFoundError.
+            throw MockKAgentException(
+                "Cannot instantiate hidden class $cls.\n" +
+                    "Hidden classes (e.g. lambdas compiled by Kotlin 2 with invokedynamic) cannot be " +
+                    "instantiated reflectively, subclassed or instrumented. " +
+                    "Compile with the `-Xlambdas=class` Kotlin compiler option to make the lambda class " +
+                    "proxiable again.",
+            )
         } else if (!Modifier.isFinal(cls.modifiers)) {
             try {
                 val instance = instantiateViaProxy(cls)
                 if (instance != null) {
                     return instance
                 }
+            } catch (ex: MockKAgentException) {
+                throw ex
             } catch (ex: Exception) {
                 log.trace(
                     ex,
@@ -43,6 +57,13 @@ class ObjenesisInstantiator(
         return instanceViaObjenesis(cls)
     }
 
+    /**
+     * Instantiation proxy for abstract classes. The mocked type's annotations are carried over
+     * to the proxy, but Kotlin's `@Metadata` stays out: it describes the mocked type, not the
+     * generated one, and kotlin-reflect trusts it over the actual Java hierarchy - a proxy that
+     * keeps it reports the mocked type's supertypes (an interface: none besides `Any`) instead
+     * of its own (#1189).
+     */
     private fun <T> instantiateViaProxy(cls: Class<T>): T? {
         val proxyCls =
             if (!Modifier.isAbstract(cls.modifiers)) {
@@ -58,7 +79,7 @@ class ObjenesisInstantiator(
                     {
                         byteBuddy
                             .subclass(cls)
-                            .annotateType(*cls.annotations)
+                            .annotateType(*cls.annotations.filterNot { it is Metadata }.toTypedArray())
                             .make()
                             .load(classLoader)
                             .loaded
@@ -73,18 +94,52 @@ class ObjenesisInstantiator(
     private fun <T> instanceViaObjenesis(clazz: Class<T>): T {
         log.trace("Creating new empty instance of $clazz")
 
-        return clazz.cast(
-            getOrCreateInstantiator(clazz)
-                .newInstance(),
-        )
+        try {
+            return clazz.cast(getOrCreateInstantiator(clazz).newInstance())
+        } catch (ex: Exception) {
+            throw failedInstantiation(clazz, ex)
+        } catch (ex: LinkageError) {
+            throw failedInstantiation(clazz, ex)
+        }
     }
 
-    private fun <T> getOrCreateInstantiator(clazz: Class<T>) =
+    private fun <T> getOrCreateInstantiator(clazz: Class<T>): ObjectInstantiator<*> =
         instantiators[clazz] ?: let {
             objenesis.getInstantiatorOf(clazz).also {
                 instantiators[clazz] = it
             }
         }
+
+    /**
+     * Allocating the instance initializes the class, so a mock cannot be created for a class
+     * whose static initializer fails: on JDK 24+ the standard objenesis strategy fails while the
+     * serialization constructor accessor is created (`ReflectionFactory.newConstructorForSerialization`
+     * initializes the class), on older JDKs the failure surfaces from `newInstance` itself. The
+     * initially reported error hides the real cause several levels deep — or, once the revert
+     * retransformation of the class left in an erroneous state also fails, not at all (#1538) —
+     * so report the initialization failure directly.
+     */
+    private fun <T> failedInstantiation(
+        clazz: Class<T>,
+        error: Throwable,
+    ): MockKAgentException {
+        val cause = linkageCause(error) ?: error
+        return MockKAgentException(
+            "Failed to create an instance of $clazz for mocking: the class could not be " +
+                "initialized. Creating a mock instance runs the class's static initializer " +
+                "(<clinit>), which failed, so mocks of this class cannot be created.",
+            cause,
+        )
+    }
+
+    private fun linkageCause(error: Throwable): Throwable? {
+        var current: Throwable? = error
+        while (current != null && current !== current.cause) {
+            if (current is LinkageError) return current
+            current = current.cause
+        }
+        return null
+    }
 
     companion object {
         private val bootstrapMonitor = Any()

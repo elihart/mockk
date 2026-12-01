@@ -24,15 +24,47 @@ class CommonClearer(
     override fun clearAll(
         options: MockKGateway.ClearOptions,
         currentThreadOnly: Boolean,
+    ) = clearAll(
+        options = options,
+        currentThreadOnly = currentThreadOnly,
+        regularMocks = true,
+        objectMocks = false,
+        staticMocks = false,
+        constructorMocks = false,
+    )
+
+    override fun clearAll(
+        options: MockKGateway.ClearOptions,
+        currentThreadOnly: Boolean,
+        regularMocks: Boolean,
+        objectMocks: Boolean,
+        staticMocks: Boolean,
+        constructorMocks: Boolean,
     ) {
+        if (!regularMocks && !objectMocks && !staticMocks && !constructorMocks) {
+            return
+        }
         val currentThreadId = Thread.currentThread().id
-        stubRepository.allStubs.forEach {
-            if (currentThreadOnly && currentThreadId != it.threadId) {
+        stubRepository.allStubs.forEach { stub ->
+            if (currentThreadOnly && currentThreadId != stub.threadId) {
                 return@forEach
             }
-            it.clear(options)
+            val isRequested =
+                when (stub.clearKind) {
+                    ClearKind.REGULAR -> regularMocks
+                    ClearKind.OBJECT -> objectMocks
+                    ClearKind.STATIC -> staticMocks
+                    ClearKind.CONSTRUCTOR -> constructorMocks
+                    null -> false
+                }
+            if (isRequested) {
+                stub.clear(options)
+            }
         }
     }
 
-    override fun clearAllStubsFromMemory() = stubRepository.clear()
+    override fun clearAllStubsFromMemory(
+        currentThreadOnly: Boolean,
+        excludeMocks: List<Any>,
+    ) = stubRepository.clear(currentThreadOnly, excludeMocks)
 }

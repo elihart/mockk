@@ -1,15 +1,23 @@
 package io.mockk.it
 
 import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.coVerifySequence
 import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkConstructor
+import io.mockk.mockkObject
 import io.mockk.runs
+import io.mockk.slot
+import io.mockk.spyk
+import io.mockk.unmockkObject
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.test.Test
@@ -18,6 +26,42 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class CoroutineTest {
+    private class PrivateSuspendCallbacks {
+        suspend fun callSuspendCallback(): Int = dispatch(suspendCallback)
+
+        suspend fun callRegularCallback(): Int = dispatch(regularCallback)
+
+        private val suspendCallback: suspend (Int) -> Int = { it * 2 }
+        private val regularCallback: (Int) -> Int = { it * 2 }
+
+        private suspend fun dispatch(callback: suspend (Int) -> Int): Int = callback(21)
+
+        private suspend fun dispatch(callback: (Int) -> Int): Int = callback(21)
+    }
+
+    @Test
+    fun capturesAndVerifiesLambdaParameterOfPrivateSuspendMethod() {
+        val spy = spyk(PrivateSuspendCallbacks(), recordPrivateCalls = true)
+        val callback = slot<suspend (Int) -> Int>()
+
+        coEvery { spy invoke "dispatch" withArguments listOf(capture(callback)) } coAnswers {
+            callback.captured(5)
+        }
+
+        runBlocking { assertEquals(10, spy.callSuspendCallback()) }
+        coVerify(exactly = 1) { spy invoke "dispatch" withArguments listOf(any<suspend (Int) -> Int>()) }
+    }
+
+    @Test
+    fun resolvesRegularLambdaOverloadOfPrivateSuspendMethod() {
+        val spy = spyk(PrivateSuspendCallbacks(), recordPrivateCalls = true)
+
+        coEvery { spy invoke "dispatch" withArguments listOf(any<(Int) -> Int>()) } returns 17
+
+        runBlocking { assertEquals(17, spy.callRegularCallback()) }
+        coVerify(exactly = 1) { spy invoke "dispatch" withArguments listOf(any<(Int) -> Int>()) }
+    }
+
     data class ClearMocksClass(
         val a: String,
     ) {
@@ -217,7 +261,97 @@ class CoroutineTest {
             assertTrue(done.get(), "Failed to finish execution/execute coAndThen")
         }
     }
+
     /**
      * End - GitHub issue #171
      */
+
+    fun interface SuspendingUseCase {
+        suspend operator fun invoke(event: String)
+    }
+
+    /**
+     * GitHub issue #1555: kotlin-reflect can misreport a functional (SAM) interface's suspend
+     * member as non-suspend; `coVerify` must still treat the trailing `Continuation` as `any()`.
+     */
+    @Test
+    fun coVerifyOnSpykOfSuspendFunctionalInterface() {
+        val mock = spyk(SuspendingUseCase {})
+
+        runBlocking {
+            mock("hello")
+            coVerify { mock("hello") }
+        }
+    }
+
+    class SuspendingCls {
+        suspend fun suspendOnce(): Int {
+            delay(1)
+            return 1
+        }
+
+        suspend fun countDownOnDefaultDispatcher(n: Int): Int =
+            if (n == 0) 0 else withContext(Dispatchers.Default) { countDownOnDefaultDispatcher(n - 1) } + 1
+    }
+
+    object SuspendingObj {
+        suspend fun suspendOnce(): Int {
+            delay(1)
+            return 1
+        }
+    }
+
+    /**
+     * GitHub issue #554: a suspend function resumes by calling itself again with its own
+     * continuation, which must not be recorded as a second call.
+     */
+    @Test
+    fun spykRecordsOneCallForSuspendFunctionThatSuspends() {
+        val spy = spyk(SuspendingCls())
+
+        runBlocking {
+            assertEquals(1, spy.suspendOnce())
+        }
+
+        coVerify(exactly = 1) { spy.suspendOnce() }
+    }
+
+    @Test
+    fun spykRecordsOneCallForSuspendFunctionThatSuspendsInLaunchedCoroutine() {
+        val spy = spyk(SuspendingCls())
+
+        runBlocking {
+            launch { spy.suspendOnce() }.join()
+        }
+
+        coVerify(exactly = 1) { spy.suspendOnce() }
+    }
+
+    @Test
+    fun spykRecordsCallsMadeFromSuspendLambdaInsideTheSameFunction() {
+        val spy = spyk(SuspendingCls())
+
+        runBlocking {
+            assertEquals(1, spy.countDownOnDefaultDispatcher(1))
+        }
+
+        coVerifySequence {
+            spy.countDownOnDefaultDispatcher(1)
+            spy.countDownOnDefaultDispatcher(0)
+        }
+    }
+
+    @Test
+    fun mockkObjectRecordsOneCallForSuspendFunctionThatSuspends() {
+        mockkObject(SuspendingObj)
+        try {
+            runBlocking {
+                assertEquals(1, SuspendingObj.suspendOnce())
+            }
+
+            coVerify(exactly = 1) { SuspendingObj.suspendOnce() }
+        } finally {
+            unmockkObject(SuspendingObj)
+        }
+    }
 }

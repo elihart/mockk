@@ -10,11 +10,13 @@ import io.mockk.MockKGateway.ConstructorMockFactory
 import io.mockk.NullCheckMatcher
 import io.mockk.impl.InternalPlatform
 import io.mockk.impl.log.Logger
+import io.mockk.impl.stub.ClearKind
 import io.mockk.impl.stub.CommonClearer
 import io.mockk.impl.stub.ConstructorStub
 import io.mockk.impl.stub.MockType
 import io.mockk.impl.stub.SpyKStub
 import io.mockk.impl.stub.StubGatewayAccess
+import io.mockk.impl.stub.clearKind
 import io.mockk.proxy.Cancelable
 import io.mockk.proxy.MockKConstructorProxyMaker
 import io.mockk.proxy.MockKInvocationHandler
@@ -137,6 +139,11 @@ class JvmConstructorMockFactory(
             }
 
         private fun allHandlers() = (handlers.values + listOfNotNull(allHandler))
+
+        fun representativeMocks(): List<Any> =
+            synchronized(handlers) {
+                allHandlers().map { it.representativeMock }
+            }
 
         fun clear(options: MockKGateway.ClearOptions) {
             val mocks =
@@ -289,6 +296,8 @@ class JvmConstructorMockFactory(
                 ),
         )
 
+    override fun representativeMocks(cls: KClass<*>): List<Any> = getMockVariant(cls)?.representativeMocks() ?: emptyList()
+
     override fun clear(
         type: KClass<*>,
         options: MockKGateway.ClearOptions,
@@ -300,7 +309,15 @@ class JvmConstructorMockFactory(
         options: MockKGateway.ClearOptions,
         currentThreadOnly: Boolean,
     ) {
-        clearer.clearAll(options, currentThreadOnly)
+        val currentThreadId = Thread.currentThread().id
+        clearer.stubRepository.allStubs.forEach { stub ->
+            if (currentThreadOnly && currentThreadId != stub.threadId) {
+                return@forEach
+            }
+            if (stub.clearKind == ClearKind.CONSTRUCTOR) {
+                stub.clear(options)
+            }
+        }
     }
 
     fun isMock(cls: KClass<*>) =

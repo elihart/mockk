@@ -1,6 +1,10 @@
 public final class io/mockk/JVMMockKKt {
 	public static final fun clearStaticMockk ([Lkotlin/reflect/KFunction;)V
 	public static final fun clearStaticMockk ([Lkotlin/reflect/KProperty;)V
+	public static final fun confirmVerified (Lkotlin/reflect/KFunction;[Lkotlin/reflect/KFunction;Z)V
+	public static final fun confirmVerified (Lkotlin/reflect/KProperty;[Lkotlin/reflect/KProperty;Z)V
+	public static synthetic fun confirmVerified$default (Lkotlin/reflect/KFunction;[Lkotlin/reflect/KFunction;ZILjava/lang/Object;)V
+	public static synthetic fun confirmVerified$default (Lkotlin/reflect/KProperty;[Lkotlin/reflect/KProperty;ZILjava/lang/Object;)V
 	public static final fun getDeclaringKotlinFile (Lkotlin/reflect/KFunction;)Lkotlin/reflect/KClass;
 	public static final fun mockkStatic ([Lkotlin/reflect/KFunction;)V
 	public static final fun mockkStatic ([Lkotlin/reflect/KFunction;Lkotlin/jvm/functions/Function0;)V
@@ -8,6 +12,14 @@ public final class io/mockk/JVMMockKKt {
 	public static final fun mockkStatic ([Lkotlin/reflect/KProperty;Lkotlin/jvm/functions/Function0;)V
 	public static final fun unmockkStatic ([Lkotlin/reflect/KFunction;)V
 	public static final fun unmockkStatic ([Lkotlin/reflect/KProperty;)V
+}
+
+public final class io/mockk/LenientStubbingScope {
+	public fun <init> ()V
+	public final fun coEvery (Lkotlin/jvm/functions/Function2;)Lio/mockk/MockKStubScope;
+	public final fun coJustRun (Lkotlin/jvm/functions/Function2;)Lio/mockk/MockKAdditionalAnswerScope;
+	public final fun every (Lkotlin/jvm/functions/Function1;)Lio/mockk/MockKStubScope;
+	public final fun justRun (Lkotlin/jvm/functions/Function1;)Lio/mockk/MockKAdditionalAnswerScope;
 }
 
 public final class io/mockk/MockK {
@@ -25,7 +37,8 @@ public final class io/mockk/MockKKt {
 	public static final fun checkUnnecessaryStub ([Ljava/lang/Object;)V
 	public static final fun clearAllMocks (ZZZZZZZZ)V
 	public static synthetic fun clearAllMocks$default (ZZZZZZZZILjava/lang/Object;)V
-	public static final fun clearAllStubsFromMemory ()V
+	public static final fun clearAllStubsFromMemory (ZLjava/util/List;)V
+	public static synthetic fun clearAllStubsFromMemory$default (ZLjava/util/List;ILjava/lang/Object;)V
 	public static final fun clearConstructorMockk ([Lkotlin/reflect/KClass;ZZZ)V
 	public static synthetic fun clearConstructorMockk$default ([Lkotlin/reflect/KClass;ZZZILjava/lang/Object;)V
 	public static final fun clearMocks (Ljava/lang/Object;[Ljava/lang/Object;ZZZZZ)V
@@ -41,7 +54,9 @@ public final class io/mockk/MockKKt {
 	public static synthetic fun coVerify$default (Lio/mockk/Ordering;ZIIIJLkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
 	public static final fun coVerifyAll (ZLkotlin/jvm/functions/Function2;)V
 	public static synthetic fun coVerifyAll$default (ZLkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
-	public static final fun coVerifyCount (Lkotlin/jvm/functions/Function1;)V
+	public static final fun coVerifyAny (ZIIIJLkotlin/jvm/functions/Function2;)V
+	public static synthetic fun coVerifyAny$default (ZIIIJLkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
+	public static final fun coVerifyCount (Lkotlin/jvm/functions/Function2;)V
 	public static final fun coVerifyOrder (ZLkotlin/jvm/functions/Function2;)V
 	public static synthetic fun coVerifyOrder$default (ZLkotlin/jvm/functions/Function2;ILjava/lang/Object;)V
 	public static final fun coVerifySequence (ZLkotlin/jvm/functions/Function2;)V
@@ -54,6 +69,7 @@ public final class io/mockk/MockKKt {
 	public static final fun isMockKMock (Ljava/lang/Object;ZZZZZ)Z
 	public static synthetic fun isMockKMock$default (Ljava/lang/Object;ZZZZZILjava/lang/Object;)Z
 	public static final fun justRun (Lkotlin/jvm/functions/Function1;)Lio/mockk/MockKAdditionalAnswerScope;
+	public static final fun lenient (Lkotlin/jvm/functions/Function1;)Ljava/lang/Object;
 	public static final fun mockkClass (Lkotlin/reflect/KClass;Ljava/lang/String;Z[Lkotlin/reflect/KClass;ZLkotlin/jvm/functions/Function1;)Ljava/lang/Object;
 	public static synthetic fun mockkClass$default (Lkotlin/reflect/KClass;Ljava/lang/String;Z[Lkotlin/reflect/KClass;ZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)Ljava/lang/Object;
 	public static final fun mockkConstructor ([Lkotlin/reflect/KClass;ZZ)V
@@ -68,6 +84,7 @@ public final class io/mockk/MockKKt {
 	public static final fun mockkStatic ([Ljava/lang/String;Lkotlin/jvm/functions/Function0;)V
 	public static final fun mockkStatic ([Lkotlin/reflect/KClass;)V
 	public static final fun mockkStatic ([Lkotlin/reflect/KClass;Lkotlin/jvm/functions/Function0;)V
+	public static final fun slot ()Lio/mockk/CapturingSlot;
 	public static final fun unmockkAll ()V
 	public static final fun unmockkConstructor ([Lkotlin/reflect/KClass;)V
 	public static final fun unmockkObject ([Ljava/lang/Object;)V
@@ -77,6 +94,8 @@ public final class io/mockk/MockKKt {
 	public static synthetic fun verify$default (Lio/mockk/Ordering;ZIIIJLkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public static final fun verifyAll (ZLkotlin/jvm/functions/Function1;)V
 	public static synthetic fun verifyAll$default (ZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
+	public static final fun verifyAny (ZIIIJLkotlin/jvm/functions/Function1;)V
+	public static synthetic fun verifyAny$default (ZIIIJLkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
 	public static final fun verifyCount (Lkotlin/jvm/functions/Function1;)V
 	public static final fun verifyOrder (ZLkotlin/jvm/functions/Function1;)V
 	public static synthetic fun verifyOrder$default (ZLkotlin/jvm/functions/Function1;ILjava/lang/Object;)V
@@ -89,6 +108,7 @@ public final class io/mockk/impl/InternalPlatform {
 	public final fun captureStackTrace ()Lkotlin/jvm/functions/Function0;
 	public final fun copyFields (Ljava/lang/Object;Ljava/lang/Object;)V
 	public final fun customComputeIfAbsent (Ljava/util/Map;Ljava/lang/Object;Lkotlin/jvm/functions/Function1;)Ljava/lang/Object;
+	public final fun getMockKeys (Ljava/util/List;)Ljava/util/List;
 	public final fun hkd (Ljava/lang/Object;)Ljava/lang/String;
 	public final fun identityMap ()Ljava/util/Map;
 	public final fun isPassedByValue (Lkotlin/reflect/KClass;)Z
@@ -101,14 +121,13 @@ public final class io/mockk/impl/InternalPlatform {
 	public final fun synchronizedMutableList ()Ljava/util/List;
 	public final fun synchronizedMutableMap ()Ljava/util/Map;
 	public final fun time ()J
-	public final fun weakMap ()Ljava/util/Map;
+	public final fun weakMap ()Lio/mockk/impl/WeakMap;
 	public final fun weakRef (Ljava/lang/Object;)Lio/mockk/impl/WeakRef;
 }
 
 public final class io/mockk/impl/JvmMockKGateway : io/mockk/MockKGateway {
 	public static final field Companion Lio/mockk/impl/JvmMockKGateway$Companion;
 	public fun <init> ()V
-	public fun clearAllMocks (Lio/mockk/MockKGateway$ClearOptions;ZZZZZ)V
 	public final fun getAnyValueGeneratorProvider ()Lkotlin/jvm/functions/Function0;
 	public fun getCallRecorder ()Lio/mockk/MockKGateway$CallRecorder;
 	public final fun getCallRecorderFactories ()Lio/mockk/impl/recording/CallRecorderFactories;
@@ -151,15 +170,15 @@ public final class io/mockk/impl/JvmMockKGateway$Companion {
 public final class io/mockk/impl/JvmMultiNotifier : io/mockk/impl/MultiNotifier {
 	public fun <init> ()V
 	public final fun getCondition ()Ljava/util/concurrent/locks/Condition;
-	public final fun getConditionMet ()Ljava/util/Set;
 	public final fun getCounters ()Ljava/util/Map;
 	public final fun getLock ()Ljava/util/concurrent/locks/ReentrantLock;
+	public final fun getNotifications ()Ljava/util/Map;
 	public fun notify (Ljava/lang/Object;)V
 	public fun openSession (Ljava/util/List;J)Lio/mockk/impl/MultiNotifier$Session;
 }
 
 public final class io/mockk/impl/JvmMultiNotifier$SessionImpl : io/mockk/impl/MultiNotifier$Session {
-	public fun <init> (Lio/mockk/impl/JvmMultiNotifier;JJLjava/util/List;)V
+	public fun <init> (Lio/mockk/impl/JvmMultiNotifier;JJLjava/util/List;J)V
 	public fun close ()V
 	public fun wait ()Z
 }
@@ -176,6 +195,10 @@ public abstract interface class io/mockk/impl/MultiNotifier$Session {
 
 public abstract interface class io/mockk/impl/Ref {
 	public abstract fun getValue ()Ljava/lang/Object;
+}
+
+public abstract interface class io/mockk/impl/WeakMap : java/util/Map, kotlin/jvm/internal/markers/KMutableMap {
+	public abstract fun removeIf (Lkotlin/jvm/functions/Function2;)V
 }
 
 public abstract interface class io/mockk/impl/WeakRef {
@@ -247,6 +270,7 @@ public abstract interface annotation class io/mockk/impl/annotations/SpyK : java
 public final class io/mockk/impl/eval/EveryBlockEvaluator : io/mockk/impl/eval/RecordedBlockEvaluator, io/mockk/MockKGateway$Stubber {
 	public fun <init> (Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;)V
 	public fun every (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;)Lio/mockk/MockKStubScope;
+	public fun every (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function2;Z)Lio/mockk/MockKStubScope;
 }
 
 public final class io/mockk/impl/eval/ExcludeBlockEvaluator : io/mockk/impl/eval/RecordedBlockEvaluator, io/mockk/MockKGateway$Excluder {
@@ -344,6 +368,7 @@ public final class io/mockk/impl/instantiation/JvmConstructorMockFactory : io/mo
 	public final fun getObjectProxyMaker ()Lio/mockk/proxy/MockKProxyMaker;
 	public final fun isMock (Lkotlin/reflect/KClass;)Z
 	public fun mockPlaceholder (Lkotlin/reflect/KClass;[Lio/mockk/Matcher;)Ljava/lang/Object;
+	public fun representativeMocks (Lkotlin/reflect/KClass;)Ljava/util/List;
 }
 
 public final class io/mockk/impl/instantiation/JvmConstructorMockFactory$ConstructorInvocationHandler : io/mockk/proxy/MockKInvocationHandler {
@@ -373,6 +398,7 @@ public final class io/mockk/impl/instantiation/JvmConstructorMockFactory$Constru
 	public final fun getCls ()Lkotlin/reflect/KClass;
 	public final fun getMock ([Ljava/lang/Object;)Lio/mockk/impl/instantiation/JvmConstructorMockFactory$ConstructorMock;
 	public final fun getRepresentative ([Lio/mockk/Matcher;)Ljava/lang/Object;
+	public final fun representativeMocks ()Ljava/util/List;
 	public fun toString ()Ljava/lang/String;
 }
 
@@ -394,7 +420,7 @@ public final class io/mockk/impl/instantiation/JvmMockFactory : io/mockk/impl/in
 
 public final class io/mockk/impl/instantiation/JvmMockFactoryHelper {
 	public static final field INSTANCE Lio/mockk/impl/instantiation/JvmMockFactoryHelper;
-	public final fun getCache ()Ljava/util/Map;
+	public final fun getCache ()Lio/mockk/impl/WeakMap;
 	public final fun isEquals (Ljava/lang/reflect/Method;)Z
 	public final fun isHashCode (Ljava/lang/reflect/Method;)Z
 	public final fun mockHandler (Lio/mockk/impl/stub/Stub;)Lio/mockk/proxy/MockKInvocationHandler;
@@ -564,7 +590,7 @@ public final class io/mockk/impl/log/Slf4jLogger : io/mockk/impl/log/Logger {
 	public fun warn (Lkotlin/jvm/functions/Function0;)V
 }
 
-public final class io/mockk/impl/platform/CommonIdentityHashMapOf : java/util/Map, kotlin/jvm/internal/markers/KMutableMap {
+public final class io/mockk/impl/platform/CommonIdentityHashMapOf : io/mockk/impl/WeakMap {
 	public fun <init> ()V
 	public fun clear ()V
 	public fun containsKey (Ljava/lang/Object;)Z
@@ -581,6 +607,7 @@ public final class io/mockk/impl/platform/CommonIdentityHashMapOf : java/util/Ma
 	public fun put (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
 	public fun putAll (Ljava/util/Map;)V
 	public fun remove (Ljava/lang/Object;)Ljava/lang/Object;
+	public fun removeIf (Lkotlin/jvm/functions/Function2;)V
 	public final fun size ()I
 	public final fun values ()Ljava/util/Collection;
 }
@@ -597,7 +624,7 @@ public abstract interface class io/mockk/impl/platform/Disposable {
 	public abstract fun dispose ()V
 }
 
-public final class io/mockk/impl/platform/JvmWeakConcurrentMap : java/util/Map, kotlin/jvm/internal/markers/KMutableMap {
+public final class io/mockk/impl/platform/JvmWeakConcurrentMap : io/mockk/impl/WeakMap {
 	public fun <init> ()V
 	public fun clear ()V
 	public fun containsKey (Ljava/lang/Object;)Z
@@ -613,6 +640,7 @@ public final class io/mockk/impl/platform/JvmWeakConcurrentMap : java/util/Map, 
 	public fun put (Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
 	public fun putAll (Ljava/util/Map;)V
 	public fun remove (Ljava/lang/Object;)Ljava/lang/Object;
+	public fun removeIf (Lkotlin/jvm/functions/Function2;)V
 	public final fun size ()I
 	public final fun values ()Ljava/util/Collection;
 }
@@ -705,6 +733,8 @@ public final class io/mockk/impl/recording/CommonCallRecorder : io/mockk/MockKGa
 	public fun <init> (Lio/mockk/impl/stub/StubRepository;Lio/mockk/impl/instantiation/AbstractInstantiator;Lio/mockk/impl/recording/SignatureValueGenerator;Lio/mockk/MockKGateway$MockFactory;Lkotlin/jvm/functions/Function0;Lio/mockk/impl/log/SafeToString;Lio/mockk/impl/recording/CallRecorderFactories;Lkotlin/jvm/functions/Function1;Lio/mockk/MockKGateway$VerificationAcknowledger;)V
 	public fun answerOpportunity ()Lio/mockk/MockKGateway$AnswerOpportunity;
 	public fun call (Lio/mockk/Invocation;)Ljava/lang/Object;
+	public fun cancelRecordingSession ()V
+	public fun constructorPlaceholder (Ljava/lang/Object;)V
 	public fun discardLastCallRound ()V
 	public fun done ()V
 	public fun estimateCallRounds ()I
@@ -712,6 +742,7 @@ public final class io/mockk/impl/recording/CommonCallRecorder : io/mockk/MockKGa
 	public final fun getAnyValueGenerator ()Lkotlin/jvm/functions/Function0;
 	public fun getCalls ()Ljava/util/List;
 	public final fun getChildHinter ()Lio/mockk/impl/recording/ChildHinter;
+	public final fun getConstructorPlaceholders ()Ljava/util/List;
 	public final fun getFactories ()Lio/mockk/impl/recording/CallRecorderFactories;
 	public final fun getInitialState ()Lkotlin/jvm/functions/Function1;
 	public final fun getInstantiator ()Lio/mockk/impl/instantiation/AbstractInstantiator;
@@ -724,7 +755,9 @@ public final class io/mockk/impl/recording/CommonCallRecorder : io/mockk/MockKGa
 	public fun isLastCallReturnsNothing ()Z
 	public fun matcher (Lio/mockk/Matcher;Lkotlin/reflect/KClass;)Ljava/lang/Object;
 	public fun nCalls ()I
+	public fun pauseSession ()V
 	public fun reset ()V
+	public fun resumeSession ()V
 	public fun round (II)V
 	public final fun safeExec (Lkotlin/jvm/functions/Function0;)Ljava/lang/Object;
 	public final fun setChildHinter (Lio/mockk/impl/recording/ChildHinter;)V
@@ -774,7 +807,7 @@ public final class io/mockk/impl/recording/JvmSignatureValueGenerator$Companion 
 
 public final class io/mockk/impl/recording/PermanentMocker {
 	public fun <init> (Lio/mockk/impl/stub/StubRepository;Lio/mockk/impl/log/SafeToString;)V
-	public final fun getCallRef ()Ljava/util/Map;
+	public final fun getCallRef ()Lio/mockk/impl/WeakMap;
 	public final fun getLog ()Lio/mockk/impl/log/Logger;
 	public final fun getPermanentMocks ()Ljava/util/Map;
 	public final fun getSafeToString ()Lio/mockk/impl/log/SafeToString;
@@ -832,11 +865,14 @@ public final class io/mockk/impl/recording/SignedMatcher {
 
 public final class io/mockk/impl/recording/VerificationCallSorter {
 	public field regularCalls Ljava/util/List;
+	public field wasNotCalledCallResults Ljava/util/List;
 	public field wasNotCalledCalls Ljava/util/List;
 	public fun <init> ()V
 	public final fun getRegularCalls ()Ljava/util/List;
+	public final fun getWasNotCalledCallResults ()Ljava/util/List;
 	public final fun getWasNotCalledCalls ()Ljava/util/List;
 	public final fun setRegularCalls (Ljava/util/List;)V
+	public final fun setWasNotCalledCallResults (Ljava/util/List;)V
 	public final fun setWasNotCalledCalls (Ljava/util/List;)V
 	public final fun sort (Ljava/util/List;)V
 }
@@ -850,6 +886,7 @@ public class io/mockk/impl/recording/states/AnsweringState : io/mockk/impl/recor
 	public fun <init> (Lio/mockk/impl/recording/CommonCallRecorder;)V
 	public fun call (Lio/mockk/Invocation;)Ljava/lang/Object;
 	public fun getLog ()Lio/mockk/impl/log/Logger;
+	public fun isLastCallReturnsNothing ()Z
 	public fun startStubbing ()Lio/mockk/impl/recording/states/CallRecordingState;
 	public fun startVerification (Lio/mockk/MockKGateway$VerificationParameters;)Lio/mockk/impl/recording/states/CallRecordingState;
 }
@@ -930,6 +967,7 @@ public final class io/mockk/impl/restrict/RestrictMockkConfiguration {
 	public fun <init> ()V
 	public fun <init> (Lio/mockk/core/config/PropertiesLoader;)V
 	public synthetic fun <init> (Lio/mockk/core/config/PropertiesLoader;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun getRestrictedAnnotations ()Ljava/util/Set;
 	public final fun getRestrictedTypes ()Ljava/util/Set;
 	public final fun getThrowExceptionOnBadMock ()Z
 	public final fun getUserDefinedRestrictedTypes ()Ljava/util/Set;
@@ -939,9 +977,11 @@ public final class io/mockk/impl/restrict/RestrictMockkConfiguration$Companion {
 }
 
 public final class io/mockk/impl/stub/AnswerAnsweringOpportunity : io/mockk/Answer, io/mockk/MockKGateway$AnswerOpportunity {
-	public fun <init> (Lkotlin/jvm/functions/Function0;)V
+	public fun <init> (Lio/mockk/impl/stub/Stub;Lio/mockk/InvocationMatcher;Lkotlin/jvm/functions/Function0;)V
+	public synthetic fun <init> (Lio/mockk/impl/stub/Stub;Lio/mockk/InvocationMatcher;Lkotlin/jvm/functions/Function0;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun answer (Lio/mockk/Call;)Ljava/lang/Object;
 	public fun coAnswer (Lio/mockk/Call;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public final fun markLenient ()V
 	public final fun onFirstAnswer (Lkotlin/jvm/functions/Function1;)V
 	public fun provideAnswer (Lio/mockk/Answer;)V
 }
@@ -950,7 +990,8 @@ public final class io/mockk/impl/stub/CommonClearer : io/mockk/MockKGateway$Clea
 	public fun <init> (Lio/mockk/impl/stub/StubRepository;Lio/mockk/impl/log/SafeToString;)V
 	public fun clear ([Ljava/lang/Object;Lio/mockk/MockKGateway$ClearOptions;)V
 	public fun clearAll (Lio/mockk/MockKGateway$ClearOptions;Z)V
-	public fun clearAllStubsFromMemory ()V
+	public fun clearAll (Lio/mockk/MockKGateway$ClearOptions;ZZZZZ)V
+	public fun clearAllStubsFromMemory (ZLjava/util/List;)V
 	public final fun getLog ()Lio/mockk/impl/log/Logger;
 	public final fun getSafeToString ()Lio/mockk/impl/log/SafeToString;
 	public final fun getStubRepository ()Lio/mockk/impl/stub/StubRepository;
@@ -962,6 +1003,7 @@ public final class io/mockk/impl/stub/ConstructorStub : io/mockk/impl/stub/Stub 
 	public fun allRecordedCalls ()Ljava/util/List;
 	public fun allRecordedCalls (Lio/mockk/MethodDescription;)Ljava/util/List;
 	public fun answer (Lio/mockk/Invocation;)Ljava/lang/Object;
+	public fun answerWithRecordStep (Lio/mockk/Invocation;Lkotlin/jvm/functions/Function0;)Ljava/lang/Object;
 	public fun childMockK (Lio/mockk/InvocationMatcher;Lkotlin/reflect/KClass;)Ljava/lang/Object;
 	public fun clear (Lio/mockk/MockKGateway$ClearOptions;)V
 	public fun dispose ()V
@@ -974,6 +1016,9 @@ public final class io/mockk/impl/stub/ConstructorStub : io/mockk/impl/stub/Stub 
 	public fun getThreadId ()J
 	public fun getType ()Lkotlin/reflect/KClass;
 	public fun handleInvocation (Ljava/lang/Object;Lio/mockk/MethodDescription;Lkotlin/jvm/functions/Function0;[Ljava/lang/Object;Lkotlin/jvm/functions/Function0;)Ljava/lang/Object;
+	public fun lenientMatchers ()Ljava/util/Set;
+	public fun markAnswerLenient (Lio/mockk/InvocationMatcher;)V
+	public fun markAnswerUsed (Lio/mockk/InvocationMatcher;)V
 	public fun markCallVerified (Lio/mockk/Invocation;)V
 	public fun matcherUsages ()Ljava/util/Map;
 	public fun recordCall (Lio/mockk/Invocation;)V
@@ -992,6 +1037,7 @@ public class io/mockk/impl/stub/MockKStub : io/mockk/impl/stub/Stub {
 	public fun allRecordedCalls ()Ljava/util/List;
 	public fun allRecordedCalls (Lio/mockk/MethodDescription;)Ljava/util/List;
 	public fun answer (Lio/mockk/Invocation;)Ljava/lang/Object;
+	public fun answerWithRecordStep (Lio/mockk/Invocation;Lkotlin/jvm/functions/Function0;)Ljava/lang/Object;
 	public fun childMockK (Lio/mockk/InvocationMatcher;Lkotlin/reflect/KClass;)Ljava/lang/Object;
 	public fun clear (Lio/mockk/MockKGateway$ClearOptions;)V
 	protected fun defaultAnswer (Lio/mockk/Invocation;)Ljava/lang/Object;
@@ -1009,6 +1055,9 @@ public class io/mockk/impl/stub/MockKStub : io/mockk/impl/stub/Stub {
 	public fun getThreadId ()J
 	public fun getType ()Lkotlin/reflect/KClass;
 	public fun handleInvocation (Ljava/lang/Object;Lio/mockk/MethodDescription;Lkotlin/jvm/functions/Function0;[Ljava/lang/Object;Lkotlin/jvm/functions/Function0;)Ljava/lang/Object;
+	public fun lenientMatchers ()Ljava/util/Set;
+	public fun markAnswerLenient (Lio/mockk/InvocationMatcher;)V
+	public fun markAnswerUsed (Lio/mockk/InvocationMatcher;)V
 	public fun markCallVerified (Lio/mockk/Invocation;)V
 	public fun matcherUsages ()Ljava/util/Map;
 	public fun recordCall (Lio/mockk/Invocation;)V
@@ -1044,6 +1093,7 @@ public abstract interface class io/mockk/impl/stub/Stub : io/mockk/impl/platform
 	public abstract fun allRecordedCalls ()Ljava/util/List;
 	public abstract fun allRecordedCalls (Lio/mockk/MethodDescription;)Ljava/util/List;
 	public abstract fun answer (Lio/mockk/Invocation;)Ljava/lang/Object;
+	public abstract fun answerWithRecordStep (Lio/mockk/Invocation;Lkotlin/jvm/functions/Function0;)Ljava/lang/Object;
 	public abstract fun childMockK (Lio/mockk/InvocationMatcher;Lkotlin/reflect/KClass;)Ljava/lang/Object;
 	public abstract fun clear (Lio/mockk/MockKGateway$ClearOptions;)V
 	public abstract fun excludeRecordedCalls (Lio/mockk/MockKGateway$ExclusionParameters;Lio/mockk/InvocationMatcher;)V
@@ -1051,6 +1101,9 @@ public abstract interface class io/mockk/impl/stub/Stub : io/mockk/impl/platform
 	public abstract fun getThreadId ()J
 	public abstract fun getType ()Lkotlin/reflect/KClass;
 	public abstract fun handleInvocation (Ljava/lang/Object;Lio/mockk/MethodDescription;Lkotlin/jvm/functions/Function0;[Ljava/lang/Object;Lkotlin/jvm/functions/Function0;)Ljava/lang/Object;
+	public abstract fun lenientMatchers ()Ljava/util/Set;
+	public abstract fun markAnswerLenient (Lio/mockk/InvocationMatcher;)V
+	public abstract fun markAnswerUsed (Lio/mockk/InvocationMatcher;)V
 	public abstract fun markCallVerified (Lio/mockk/Invocation;)V
 	public abstract fun matcherUsages ()Ljava/util/Map;
 	public abstract fun recordCall (Lio/mockk/Invocation;)V
@@ -1083,7 +1136,7 @@ public final class io/mockk/impl/stub/StubRepository {
 	public fun <init> (Lio/mockk/impl/log/SafeToString;)V
 	public final fun add (Ljava/lang/Object;Lio/mockk/impl/stub/Stub;)V
 	public final fun get (Ljava/lang/Object;)Lio/mockk/impl/stub/Stub;
-	public final fun getAllStubs ()Ljava/lang/Iterable;
+	public final fun getAllStubs ()Ljava/util/List;
 	public final fun getSafeToString ()Lio/mockk/impl/log/SafeToString;
 	public final fun notifyCallRecorded (Lio/mockk/impl/stub/MockKStub;)V
 	public final fun openRecordCallAwaitSession (Ljava/util/List;J)Lio/mockk/impl/MultiNotifier$Session;
@@ -1093,6 +1146,24 @@ public final class io/mockk/impl/stub/StubRepository {
 
 public final class io/mockk/impl/verify/AllCallsCallVerifier : io/mockk/impl/verify/UnorderedCallVerifier {
 	public fun <init> (Lio/mockk/impl/stub/StubRepository;Lio/mockk/impl/log/SafeToString;)V
+	public fun verify (Ljava/util/List;Lio/mockk/MockKGateway$VerificationParameters;)Lio/mockk/MockKGateway$VerificationResult;
+}
+
+public class io/mockk/impl/verify/AnyCallVerifier : io/mockk/MockKGateway$CallVerifier {
+	public fun <init> (Lio/mockk/impl/stub/StubRepository;Lio/mockk/impl/log/SafeToString;)V
+	public fun captureArguments ()V
+	public final fun getSafeToString ()Lio/mockk/impl/log/SafeToString;
+	public final fun getStubRepo ()Lio/mockk/impl/stub/StubRepository;
+	public fun verify (Ljava/util/List;Lio/mockk/MockKGateway$VerificationParameters;)Lio/mockk/MockKGateway$VerificationResult;
+}
+
+public class io/mockk/impl/verify/ConstructorAggregateVerifier : io/mockk/MockKGateway$CallVerifier {
+	public fun <init> (Lio/mockk/impl/stub/StubRepository;Lio/mockk/MockKGateway$ConstructorMockFactory;Lio/mockk/impl/log/SafeToString;Ljava/util/List;)V
+	public fun captureArguments ()V
+	public final fun getConstructorMockFactory ()Lio/mockk/MockKGateway$ConstructorMockFactory;
+	public final fun getPlaceholders ()Ljava/util/List;
+	public final fun getSafeToString ()Lio/mockk/impl/log/SafeToString;
+	public final fun getStubRepo ()Lio/mockk/impl/stub/StubRepository;
 	public fun verify (Ljava/util/List;Lio/mockk/MockKGateway$VerificationParameters;)Lio/mockk/MockKGateway$VerificationResult;
 }
 
@@ -1148,19 +1219,32 @@ public final class io/mockk/impl/verify/VerificationHelpers {
 	public final fun stackTraces (Ljava/util/List;)Ljava/lang/String;
 }
 
+public final class io/mockk/junit4/CheckUnnecessaryStubRule : org/junit/rules/TestRule {
+	public fun <init> ()V
+	public fun apply (Lorg/junit/runners/model/Statement;Lorg/junit/runner/Description;)Lorg/junit/runners/model/Statement;
+}
+
 public final class io/mockk/junit4/MockKRule : org/junit/rules/TestWatcher, org/junit/rules/TestRule {
 	public fun <init> (Ljava/lang/Object;)V
 }
 
-public final class io/mockk/junit5/MockKExtension : org/junit/jupiter/api/extension/AfterAllCallback, org/junit/jupiter/api/extension/AfterEachCallback, org/junit/jupiter/api/extension/ParameterResolver, org/junit/jupiter/api/extension/TestInstancePostProcessor {
+public final class io/mockk/junit5/CheckUnnecessaryStubExtension : org/junit/jupiter/api/extension/AfterTestExecutionCallback {
+	public fun <init> ()V
+	public fun afterTestExecution (Lorg/junit/jupiter/api/extension/ExtensionContext;)V
+}
+
+public final class io/mockk/junit5/MockKExtension : org/junit/jupiter/api/extension/AfterAllCallback, org/junit/jupiter/api/extension/AfterEachCallback, org/junit/jupiter/api/extension/BeforeAllCallback, org/junit/jupiter/api/extension/ParameterResolver, org/junit/jupiter/api/extension/TestInstancePostProcessor {
 	public static final field CHECK_UNNECESSARY_STUB_PROPERTY Ljava/lang/String;
 	public static final field CONFIRM_VERIFICATION_PROPERTY Ljava/lang/String;
 	public static final field Companion Lio/mockk/junit5/MockKExtension$Companion;
 	public static final field KEEP_MOCKS_PROPERTY Ljava/lang/String;
+	public static final field RELEASE_MOCKS_PROPERTY Ljava/lang/String;
 	public static final field REQUIRE_PARALLEL_TESTING Ljava/lang/String;
+	public static final field USE_DEPENDENCY_ORDER_PROPERTY Ljava/lang/String;
 	public fun <init> ()V
 	public fun afterAll (Lorg/junit/jupiter/api/extension/ExtensionContext;)V
 	public fun afterEach (Lorg/junit/jupiter/api/extension/ExtensionContext;)V
+	public fun beforeAll (Lorg/junit/jupiter/api/extension/ExtensionContext;)V
 	public fun postProcessTestInstance (Ljava/lang/Object;Lorg/junit/jupiter/api/extension/ExtensionContext;)V
 	public fun resolveParameter (Lorg/junit/jupiter/api/extension/ParameterContext;Lorg/junit/jupiter/api/extension/ExtensionContext;)Ljava/lang/Object;
 	public fun supportsParameter (Lorg/junit/jupiter/api/extension/ParameterContext;Lorg/junit/jupiter/api/extension/ExtensionContext;)Z
@@ -1178,6 +1262,12 @@ public abstract interface annotation class io/mockk/junit5/MockKExtension$Confir
 public abstract interface annotation class io/mockk/junit5/MockKExtension$KeepMocks : java/lang/annotation/Annotation {
 }
 
+public abstract interface annotation class io/mockk/junit5/MockKExtension$ReleaseMocks : java/lang/annotation/Annotation {
+}
+
 public abstract interface annotation class io/mockk/junit5/MockKExtension$RequireParallelTesting : java/lang/annotation/Annotation {
+}
+
+public abstract interface annotation class io/mockk/junit5/MockKExtension$UseDependencyOrder : java/lang/annotation/Annotation {
 }
 

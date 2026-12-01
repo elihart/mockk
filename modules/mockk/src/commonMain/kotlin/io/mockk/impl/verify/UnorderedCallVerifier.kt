@@ -4,19 +4,25 @@ import io.mockk.CapturingSlotMatcher
 import io.mockk.InternalPlatformDsl.toStr
 import io.mockk.Invocation
 import io.mockk.InvocationMatcher
+import io.mockk.Matcher
+import io.mockk.MethodDescription
 import io.mockk.MockKException
 import io.mockk.MockKGateway.CallVerifier
 import io.mockk.MockKGateway.VerificationParameters
 import io.mockk.MockKGateway.VerificationResult
 import io.mockk.MockKSettings
 import io.mockk.RecordedCall
+import io.mockk.TypedMatcher
 import io.mockk.impl.InternalPlatform
 import io.mockk.impl.Ref
 import io.mockk.impl.log.SafeToString
+import io.mockk.impl.stub.MockKStub
 import io.mockk.impl.stub.StubRepository
 import io.mockk.impl.verify.VerificationHelpers.formatCalls
 import io.mockk.impl.verify.VerificationHelpers.stackTrace
 import io.mockk.impl.verify.VerificationHelpers.stackTraces
+import kotlin.reflect.full.declaredMemberProperties
+import kotlin.reflect.jvm.javaGetter
 
 open class UnorderedCallVerifier(
     val stubRepo: StubRepository,
@@ -31,13 +37,28 @@ open class UnorderedCallVerifier(
         val min = params.min
         val max = params.max
 
+        val functionReceivers =
+            if (min == 0 && max == 0) {
+                verificationSequence
+                    .mapNotNull { call ->
+                        val receiver = call.selfChain ?: return@mapNotNull null
+                        val getter = receiver.matcher.method
+                        val method = call.matcher.method
+                        if (method.isFnCall && method.name == "invoke" && getter.isPropertyGetter()) {
+                            InternalPlatform.ref(receiver) to call.matcher.self
+                        } else {
+                            null
+                        }
+                    }.toMap()
+            } else {
+                emptyMap()
+            }
         val verifiedCalls = mutableSetOf<Ref>()
         for ((i, call) in verificationSequence.withIndex()) {
             val callIdxMsg = safeToString.exec { "call ${i + 1} of ${verificationSequence.size}: ${call.matcher}" }
 
-            when (
-                val result = matchCall(call, min, max, callIdxMsg)
-            ) {
+            val function = if (functionReceivers.isEmpty()) null else functionReceivers[InternalPlatform.ref(call)]
+            when (val result = matchCall(call, min, max, callIdxMsg, function)) {
                 is VerificationResult.OK ->
                     verifiedCalls.addAll(
                         result
@@ -55,12 +76,25 @@ open class UnorderedCallVerifier(
         min: Int,
         max: Int,
         callIdxMsg: String,
+        functionReceiver: Any?,
     ): VerificationResult {
         val matcher = recordedCall.matcher
         val stub = stubRepo.stubFor(matcher.self)
+        // The two lists are read independently, so while another thread records calls on the
+        // same mock a call can land between the reads (issue #1221): allCallsForMockMethod
+        // already holds it while allCallsForMock is still empty. The failure reports below are
+        // built from allCallsForMockMethod / matchedCalls / onlyCall, which are self-consistent;
+        // indexing into the possibly stale allCallsForMock is what crashed
+        // verify(timeout = ..., exactly = n) with NoSuchElementException on an empty list.
         val allCallsForMock = stub.allRecordedCalls()
-        val allCallsForMockMethod = stub.allRecordedCalls(matcher.method)
-
+        // A function invocation also reads its property. A read of the same function
+        // mock that invoke verifies does not count toward the zero-invocation check.
+        val allCallsForMockMethod =
+            if (functionReceiver != null && stub is MockKStub) {
+                stub.callsExceptThoseReturningFunction(matcher.method, functionReceiver)
+            } else {
+                stub.allRecordedCalls(matcher.method)
+            }
         val matchedCalls = allCallsForMockMethod.filter(matcher::match)
 
         if (matchedCalls.size > 1 && matcher.args.any { it is CapturingSlotMatcher<*> }) {
@@ -120,9 +154,9 @@ open class UnorderedCallVerifier(
                             } else {
                                 VerificationResult.Failure(
                                     "$callIdxMsg. One matching call found, but needs ${callsBoundsMsg(min, max)}" +
-                                        "\nCall: " + allCallsForMock.first() +
+                                        "\nCall: " + onlyCall +
                                         if (MockKSettings.stackTracesOnVerify) {
-                                            "\nStack trace:\n" + stackTrace(0, allCallsForMock.first().callStack())
+                                            "\nStack trace:\n" + stackTrace(0, onlyCall.callStack())
                                         } else {
                                             ""
                                         },
@@ -138,7 +172,7 @@ open class UnorderedCallVerifier(
                                             "but arguments are not matching:\n" +
                                             describeArgumentDifference(matcher, onlyCall) +
                                             if (MockKSettings.stackTracesOnVerify) {
-                                                "\nStack trace:\n" + stackTrace(0, allCallsForMock.first().callStack())
+                                                "\nStack trace:\n" + stackTrace(0, onlyCall.callStack())
                                             } else {
                                                 ""
                                             }
@@ -193,6 +227,12 @@ open class UnorderedCallVerifier(
         return result
     }
 
+    private fun MethodDescription.isPropertyGetter(): Boolean =
+        paramTypes.isEmpty() &&
+            runCatching {
+                declaringClass.declaredMemberProperties.any { it.javaGetter?.name == name }
+            }.getOrDefault(false)
+
     override fun captureArguments() = captureBlocks.forEach { it() }
 
     private fun callsBoundsMsg(
@@ -212,10 +252,55 @@ open class UnorderedCallVerifier(
         val str = StringBuilder()
         for ((i, arg) in invocation.args.withIndex()) {
             val argMatcher = matcher.args[i]
-            val matches = argMatcher.match(arg)
+            val (matches, typeMismatch) = matchArgForReport(argMatcher, arg)
             val argStr = safeToString.exec { arg.toStr() }
-            str.append("[$i]: argument: $argStr, matcher: $argMatcher, result: ${if (matches) "+" else "-"}\n")
+            val result =
+                if (typeMismatch) {
+                    "- (argument type mismatch: ${typeMismatchMsg(argMatcher, arg)})"
+                } else {
+                    if (matches) "+" else "-"
+                }
+            str.append("[$i]: argument: $argStr, matcher: $argMatcher, result: $result\n")
         }
         return str.toString()
+    }
+
+    /**
+     * Evaluates a single argument matcher for the failure report.
+     *
+     * A matcher expecting a specific argument type is not run against an incompatible
+     * recorded argument: custom matcher code may cast its argument and would throw a
+     * [ClassCastException] instead of contributing a "no match" to the report.
+     *
+     * Returns whether the argument matches and whether a type mismatch was detected.
+     */
+    private fun matchArgForReport(
+        argMatcher: Matcher<Any>,
+        arg: Any?,
+    ): Pair<Boolean, Boolean> {
+        if (arg != null && argMatcher is TypedMatcher && !argMatcher.checkType(arg)) {
+            return false to true
+        }
+        return try {
+            argMatcher.match(arg) to false
+        } catch (ignored: ClassCastException) {
+            false to true
+        }
+    }
+
+    private fun typeMismatchMsg(
+        argMatcher: Matcher<Any>,
+        arg: Any?,
+    ): String {
+        val expected = (argMatcher as? TypedMatcher)?.argumentType?.simpleName
+        val actual =
+            arg
+                ?.let { it::class.simpleName ?: it::class.toString() }
+                ?: "null"
+        return if (expected == null) {
+            "actual $actual"
+        } else {
+            "expected $expected, actual $actual"
+        }
     }
 }

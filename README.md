@@ -22,14 +22,14 @@ All you need to get started is just to add a dependency to `MockK` library.
 <td><img src="doc/gradle.png" alt="Gradle"/></td>
 <td>
 <pre>
-testImplementation "io.mockk:mockk:${mockkVersion}"
+testImplementation "io.mockk:mockk-jvm:${mockkVersion}"
 </pre>
 </td>
 </tr>
 <tr>
 <td><img src="doc/gradle.png" alt="Gradle"/> (Kotlin DSL)</td>
  <td>
-  <pre>testImplementation("io.mockk:mockk:${mockkVersion}")</pre>
+  <pre>testImplementation("io.mockk:mockk-jvm:${mockkVersion}")</pre>
  </td>
 </tr>
 <tr>
@@ -123,8 +123,9 @@ From version 1.13.0 MockK supports Kotlin 1.4 and higher
 
 * PowerMock needs a workaround to run together with MockK [#79](https://github.com/mockk/mockk/issues/79#issuecomment-437646333). (not sure after workaround if it is generally usable or not, please somebody report it)
 * Inline functions cannot be mocked: see the discussion on [this issue](https://github.com/mockk/mockk/issues/27)
+* On JDK 21+, tests print `WARNING: A Java agent has been loaded dynamically` (JEP 451): [read more here](doc/md/jep451-dynamic-agent-loading.md)
+* Some environments print `OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended` (any JDK, benign — Class Data Sharing is skipped because MockK's agent appends to the bootstrap classpath): [read more here](doc/md/jep451-dynamic-agent-loading.md#related-warning-you-may-also-see)
 * Spies, `mockkStatic` may not work on JDK 16+; `InaccessibleObjectException`/`IllegalAccessException`: [read more here](doc/md/jdk16-access-exceptions.md)
-* Using a spy with a suspending function [will give unexpected test results](https://github.com/mockk/mockk/issues/554)
 
 Table of contents:
 
@@ -262,7 +263,7 @@ class CarTest {
 }
 ```
 
-#### JUnit5
+### JUnit5
 
 In JUnit5 you can use `MockKExtension` to initialize your mocks.
 
@@ -302,6 +303,12 @@ each test class execution.
 You can disable this behavior by adding the `@MockKExtension.KeepMocks` annotation to your class or globally by setting
 the `mockk.junit.extension.keepmocks=true` property.
 (Since v1.13.11)
+To also release the mocks created on the test thread from memory after each test (or after the class with the
+`PER_CLASS` lifecycle), add the `@MockKExtension.ReleaseMocks` annotation to your class or set the
+`mockk.junit.extension.releaseMocks=true` property. Released mocks can no longer be used, so mocks shared across tests
+need `@MockKExtension.KeepMocks` instead, which also disables the release. Releasing the last mock of a class undoes its
+inline instrumentation, so suites that mock the same classes in every test pay for a retransformation each time. Without
+this option, mocks stay registered in MockK until `clearAllStubsFromMemory` is called.
 Alternatively, since `clearAllMocks` by default (`currentThreadOnly=false`) is not thread-safe, if you need to run test in parallel you can add the
 `MockKExtension.RequireParallelTesting` annotation to your class or set the `mockk.junit.extension.requireParallelTesting=true`
 property to disable calling it in the `@AfterAll` callback.
@@ -321,6 +328,109 @@ You can make sure that all stubbed methods are useful - used at least once - by 
 
 This will internally call `checkUnnecessaryStub` on all mocks after each test, to make sure there are no unnecessary stubbings.
 
+#### Per-test unnecessary stubbing attribution
+
+When the check runs once for the whole test class, the failure cannot always be tied to the test that declared the offending stub, and the test names are no longer visible in the report.
+If you need that mapping, register the opt-in `CheckUnnecessaryStubExtension` alongside `MockKExtension`: it calls `checkUnnecessaryStub` right after every test method, so JUnit reports the failure against that test and the message contains the test's display name.
+
+```kotlin
+@ExtendWith(MockKExtension::class, CheckUnnecessaryStubExtension::class)
+class CarTest {
+  @MockK
+  lateinit var car1: Car
+
+  @Test
+  fun calculateAddsValues1() {
+      // a stub declared here and not used is reported against calculateAddsValues1
+  }
+}
+```
+
+The class-level behavior of `MockKExtension` is unchanged, and the new extension only performs the check: it does not initialize or clean up mocks.
+For JUnit 4, add the analogous `CheckUnnecessaryStubRule` next to `MockKRule`:
+
+```kotlin
+class CarTest {
+  @get:Rule
+  val mockkRule = MockKRule(this)
+
+  @get:Rule
+  val checkUnnecessaryStubRule = CheckUnnecessaryStubRule()
+
+  ...
+}
+```
+
+#### Declarative enabling of dependency order
+
+You can enable topological dependency resolution of `@InjectMockKs` by also annotating your test class with `@MockKExtension.UseDependencyOrder`.
+
+This will internally process each test instance of the annotated class with `MockKAnnotations.init(useDependencyOrder==true)`.
+
+#### Nested test classes
+
+The class annotations above (`KeepMocks`, `ReleaseMocks`, `RequireParallelTesting`, `ConfirmVerification`,
+`CheckUnnecessaryStub` and `UseDependencyOrder`) also apply to the `@Nested` classes inside the annotated class:
+
+```kotlin
+@ExtendWith(MockKExtension::class)
+@MockKExtension.ConfirmVerification
+class CarTest {
+  @MockK
+  lateinit var car: Car
+
+  @Nested
+  inner class Drive {
+    @Test
+    fun drivesNorth() {
+      // confirmVerified is also called after this test
+    }
+  }
+}
+```
+
+A static nested class (one without `inner` in Kotlin) is a separate test class, so it does not pick up the
+annotations of the class it is declared in.
+
+With `ConfirmVerification`, each class clears recorded mock calls when it starts, and that includes nested classes.
+So calls made in the outer class's `@BeforeAll` don't need to be verified by nested tests:
+
+```kotlin
+@ExtendWith(MockKExtension::class)
+@MockKExtension.ConfirmVerification
+class CarTest {
+  companion object {
+    val engine = mockk<Engine>(relaxed = true)
+
+    @JvmStatic
+    @BeforeAll
+    fun warmUp() {
+      engine.start() // This call does not need to be verified in nested classes
+    }
+  }
+
+  @Test
+  fun startsEngine() {
+    verify { engine.start() } // Required: the first test in the outer class must verify calls made in warmUp()
+  }
+
+  @Nested
+  inner class Drive {
+    @Test
+    fun drives() {
+      // Does not need to verify engine.start() as the verification context was cleared for this nested class
+    }
+  }
+}
+```
+
+1. `CarTest` starts, and the extension clears recorded calls (there are none yet).
+2. `warmUp()` runs and records `engine.start()`.
+3. `startsEngine()` runs, since JUnit runs a class's own tests before its nested classes. It must verify
+   `engine.start()`, or it fails. Recorded calls are cleared after every test.
+4. `Drive` starts, and the extension clears recorded calls again. Here nothing is left, but if you run only `drives()`,
+   step 3 is skipped and this is what removes `engine.start()`.
+5. `drives()` runs, and the check finds no unverified calls, so it passes.
 
 ### Spy
 
@@ -336,8 +446,7 @@ verify { car.drive(Direction.NORTH) }
 confirmVerified(car)
 ```
 
-Note 1: the spy object is a copy of the passed object.
-Note 2: there is a known issue if using a spy with a suspending function: https://github.com/mockk/mockk/issues/554
+Note: the spy object is a copy of the passed object.
 
 ### Relaxed mock
 
@@ -513,6 +622,19 @@ Mocking behavior of such a mock is connected to the special `prototype mock` den
 There is one instance per class of such a `prototype mock`. Call recording also happens to the `prototype mock`.
 If no behavior for the function is specified, then the original function is executed.
 
+A bare `anyConstructed<MockCls>()` placeholder can also be verified on its own to check that no constructed
+instance of the class was used at all:
+
+```kotlin
+mockkConstructor(MockCls::class)
+
+verify(exactly = 0) { anyConstructed<MockCls>() } // passes while no constructed instance was used
+
+MockCls().add(1, 2)
+
+verify(exactly = 0) { anyConstructed<MockCls>() } // fails, reporting the recorded calls
+```
+
 In case a class has more than one constructor, each can be mocked separately:
 
 ```kotlin
@@ -547,6 +669,63 @@ This means that when verifying invocations on a `prototype mock` you have to ens
 the same that where used when stubbing, i.e. the matchers in the `verify` block and in the `every` block must be the
 same.
 
+When constructor arguments are mocks, prefer `SameInstanceMatcher` (reference match) and reuse the same matcher
+instances in both `every` and `verify`:
+
+```kotlin
+mockkConstructor(Intent::class)
+
+val uri = mockk<Uri>()
+val uriMatcher = SameInstanceMatcher(uri)
+
+every {
+    constructedWith<Intent>(EqMatcher(Intent.ACTION_VIEW), uriMatcher).setFlags(any())
+} returns mockk()
+
+verify {
+    constructedWith<Intent>(EqMatcher(Intent.ACTION_VIEW), uriMatcher).setFlags(any())
+}
+```
+
+
+#### Mocking protected and private methods
+
+Use a dynamic call by name on the prototype mock to stub a protected or private method.
+Set `recordPrivateCalls = true` to record these calls for verification. For suspend methods, use
+`coEvery` and `coVerify`.
+
+```kotlin
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockkConstructor
+import kotlinx.coroutines.runBlocking
+
+open class BaseExecutor {
+    protected open suspend fun authorize() = "authorized"
+}
+
+class Executor : BaseExecutor() {
+    override suspend fun authorize() = super.authorize()
+
+    private suspend fun label(id: String) = "job-$id"
+
+    suspend fun execute(id: String) = "${authorize()}: ${label(id)}"
+}
+
+fun main() = runBlocking {
+    mockkConstructor(Executor::class, recordPrivateCalls = true) {
+        coEvery { anyConstructed<Executor>()["authorize"]() } returns "allowed"
+        coEvery { anyConstructed<Executor>()["label"]("42") } returns "test-job"
+
+        check(Executor().execute("42") == "allowed: test-job")
+
+        coVerify(exactly = 1) { anyConstructed<Executor>()["authorize"]() }
+        coVerify(exactly = 1) { anyConstructed<Executor>()["label"]("42") }
+    }
+}
+```
+
+The block form automatically removes the constructor mock when the block ends.
 
 ### Partial argument matching
 
@@ -788,6 +967,73 @@ verify {
 confirmVerified(obj)
 ```
 
+### Verification with alternative patterns (verifyAny / coVerifyAny)
+
+`verifyAny` treats the calls declared in its block as alternative patterns: the total number of unique calls matching **any** of them is checked against the usual `atLeast`, `atMost` and `exactly` bounds. The order of the calls is not checked, and a recorded call that matches more than one pattern is counted only once. The `inverse` and `timeout` parameters work the same way as in `verify` / `coVerify`.
+
+Example: check that exactly one of the two methods was called:
+
+```kotlin
+class MockedClass {
+    fun resume() = Unit
+    fun toggleResume() = Unit
+    fun sum(a: Int, b: Int) = a + b
+    suspend fun asyncSum(a: Int, b: Int) = a + b
+}
+
+val obj = mockk<MockedClass>()
+
+obj.resume()
+
+// all pass
+verifyAny {
+    obj.resume()
+    obj.toggleResume()
+}
+
+verifyAny(exactly = 1) {
+    obj.resume()
+    obj.toggleResume()
+}
+
+verifyAny(inverse = true) {
+    obj.toggleResume() // passes because toggleResume was not called
+}
+```
+
+Overlapping patterns are deduplicated, and the bounds are applied to the total number of unique matching calls:
+
+```kotlin
+obj.sum(1, 2)
+
+// passes: sum(1, 2) matches both patterns, but is counted only once
+verifyAny(exactly = 1) {
+    obj.sum(1, 2)
+    obj.sum(any(), any())
+}
+
+obj.sum(1, 3)
+
+// all pass
+verifyAny(atLeast = 2) {
+    obj.sum(1, 2)
+    obj.sum(1, 3)
+}
+
+verifyAny(atMost = 2) {
+    obj.sum(any(), any())
+}
+```
+
+For coroutines use `coVerifyAny`, which works the same way:
+
+```kotlin
+coVerifyAny(exactly = 1) {
+    obj.asyncSum(1, 2)
+    obj.asyncSum(1, 3)
+}
+```
+
 ### Verification confirmation
 
 To double-check that all calls were verified by `verify...` constructs, you can use `confirmVerified`:
@@ -837,6 +1083,15 @@ checkUnnecessaryStub(mock1, mock2)
 It will throw an exception if there are some declared calls on the mocks that are not used by the tested code.
 This can happen if you have declared some really unnecessary stubs or if the tested code doesn't call an expected one.
 
+#### Lenient stubbing
+
+Stubs declared inside a `lenient { ... }` block are exempt from the unnecessary stubbing check: when such a stub is never used by the tested code, it is not reported by `checkUnnecessaryStub`.
+
+```kotlin
+lenient { every { foo.baz } returns true }
+```
+
+Only stubs declared inside the block are affected: reports for regular stubs declared outside of it remain unchanged.
 
 ### Recording exclusions
 
@@ -884,6 +1139,12 @@ mockk<MockCls> {
 ```
 
 This will wait until one of two following states: either verification is passed or the timeout is reached.
+
+A verification that a later call could still break (`exactly`, `atMost`, `inverse = true`, `wasNot Called`, `Ordering.ALL` or `Ordering.SEQUENCE`) is only checked once the whole timeout has elapsed:
+
+```kotlin
+verify(exactly = 0, timeout = 3000) { sum(1, 2) } // fails if sum(1, 2) is called within 3 seconds
+```
 
 ### Returning Unit
 
@@ -976,8 +1237,6 @@ runTest {
 }
 ```
 
-Note: there is a known issue if using a spy with a suspending function: https://github.com/mockk/mockk/issues/554
-
 ### Top Level functions
 
 Kotlin lets you declare functions that don’t belong to any class or object, called top-level functions. These calls are translated to static methods in `jvm` environments, and a special Java class is generated to hold the functions. These top-level functions can be mocked using `mockkStatic`. You just need to import the function and pass a reference as the argument:
@@ -992,9 +1251,13 @@ every { buildCar() } returns testCar
 assertEquals(testCar, buildCar())
 
 verify { buildCar() }
+confirmVerified(::buildCar)
 ```
 
 Mocking a function will clear any existing mocks of other functions declared in the same file, equivalent to calling `clearStaticMockk` on the generated enclosing class.
+`confirmVerified` accepts function/property references, but scoped confirmation works only for references backed by static mocks (typically top-level or module-wide extension references used with `mockkStatic`).
+If you pass `clear = true` to `confirmVerified` with function/property references, only selected references are cleared.
+`confirmVerified()` with no arguments keeps its original behavior and confirms all stubs.
 
 ### Extension functions
 
@@ -1123,6 +1386,16 @@ every {
 
 println(obj.manyMany(5, 6, 3, 4, 7)) // 6
 println(obj.manyMany(5, 6, 3, 4, 4, 7)) // 6
+```
+
+Use `varargArray` when the predicate needs the entire argument array, including when it is empty.
+Spread it as the only value in the vararg position:
+
+```kotlin
+every { obj.manyMany(*varargArray<Any> { it.toSet() == setOf("id", "status") }) } returns 42
+
+obj.manyMany("status", "id")
+verify { obj.manyMany(*varargArray<Any> { "status" in it && "id" in it }) }
 ```
 
 ### Private functions mocking / dynamic calls
@@ -1286,6 +1559,155 @@ assertFalse(child.superCalled)
 
 This approach allows you to isolate the logic within your method for unit testing without executing unwanted parent class behavior.
 
+## Usage patterns and anti-patterns
+
+This section collects recurring usage patterns that can help keeping test suites small and readable, together with anti-patterns that tend to hurt more than they help. Treat both as tools and heuristics rather than hard rules: weigh each one against the size and shape of your own tests.
+
+### Extracting shared stubbing blocks
+
+When a large set of stubbings is needed in several tests, or several mocks of the same type need almost the same configuration, extracting the stubbing block into a lambda with the mocked type as receiver and passing it to the `block` parameter of `mockk` is a possible way to reduce that repetition. This is a trade-off rather than a general usage pattern: for a small block of two or three stubbings, repeating them inline in each test is usually more readable than scrolling up to a shared `baseStubbings` definition to remember what it actually stubs:
+
+```kotlin
+enum class Direction { NORTH, SOUTH, EAST, WEST }
+enum class DoorType { FRONT_LEFT, FRONT_RIGHT, REAR_LEFT, REAR_RIGHT }
+enum class Outcome { OK, ERROR }
+enum class WindowState { UP, DOWN }
+
+class Window {
+    fun windowState(): WindowState = WindowState.UP
+}
+
+class Car {
+    fun drive(direction: Direction): Outcome = Outcome.OK
+    fun door(doorType: DoorType): Window = Window()
+}
+
+val baseStubbings: Car.() -> Unit = {
+    every { drive(Direction.NORTH) } returns Outcome.OK
+    every { door(DoorType.FRONT_LEFT).windowState() } returns WindowState.UP
+}
+
+val first = mockk<Car>(block = baseStubbings)
+
+val second = mockk<Car> {
+    baseStubbings()
+    // redefine a subset of stubbings, everything else is inherited
+    every { drive(Direction.SOUTH) } returns Outcome.ERROR
+}
+```
+
+Invoking the lambda inside a `mockk { ... }` block applies it to the newly created mock, so shared stubbings can be combined with mock-specific ones. The stubbings of `first` and `second` are completely independent. Whether the extraction pays off depends on the size of the shared block and how many tests reuse it: the bigger and more widely used the block, the more repetition it saves.
+
+### Extracting shared verification blocks
+
+Repeated verification blocks can be extracted the same way, as extension functions on `MockKVerificationScope`:
+
+```kotlin
+val car = mockk<Car> {
+    every { drive(any()) } returns Outcome.OK
+    every { door(any()).windowState() } returns WindowState.UP
+}
+
+car.drive(Direction.NORTH)
+car.door(DoorType.FRONT_LEFT).windowState()
+
+fun MockKVerificationScope.carWasDrivenNorth(car: Car) {
+    car.drive(Direction.NORTH)
+    car.door(DoorType.FRONT_LEFT).windowState()
+}
+
+verify {
+    carWasDrivenNorth(car)
+}
+```
+
+The extension function can be reused from every test that needs to check the same calls, and can take parameters such as the mock to verify or the expected arguments.
+
+### Extracting shared argument matchers
+
+Common argument matchers can be extracted as extension functions on `MockKMatcherScope`; see [Matcher extensibility](#matcher-extensibility) for how to build custom matchers with the `match` function:
+
+```kotlin
+fun MockKMatcherScope.cardinalDirection() = match<Direction> { direction ->
+    direction == Direction.NORTH || direction == Direction.SOUTH
+}
+
+every { car.drive(cardinalDirection()) } returns Outcome.OK
+
+verify {
+    car.drive(cardinalDirection())
+}
+```
+
+### Anti-patterns
+
+Some ways of using a mocking framework tend to make tests harder to understand and maintain. The following anti-patterns come up regularly; they are rules of thumb rather than hard rules, so weigh each one against the test at hand.
+
+#### Don't mock data classes
+
+Data classes are plain value holders: their generated `equals`, `hashCode`, `copy` and destructuring functions are what makes them useful, and none of that survives being mocked. A real instance is simpler to set up than a mock and keeps the value semantics intact:
+
+```kotlin
+data class Money(val amount: Int, val currency: String)
+
+// anti-pattern: mocking a simple value holder
+val mockedMoney = mockk<Money> {
+    every { amount } returns 42
+    every { currency } returns "EUR"
+}
+
+// preferred: a real instance needs no stubbing at all
+val money = Money(amount = 42, currency = "EUR")
+```
+
+If a test only depends on the values carried by a data class, construct the instance: mocking it hides what the test actually needs and breaks `equals` and `copy`-based expectations.
+
+#### Don't mock value classes
+
+Value classes deserve the same treatment: they exist to wrap a single value with value-based `equals` and `hashCode` semantics for free, and "copying" one is just constructing a new instance with a different underlying value. Mocking a value class throws those semantics away, so build a real instance instead and let it flow through stubbings and verifications unchanged:
+
+```kotlin
+@JvmInline
+value class Money(val amount: Int)
+
+class Wallet {
+    fun spend(money: Money): Boolean = money.amount > 0
+}
+
+// anti-pattern: mocking a simple value wrapper
+val mockedMoney = mockk<Money> {
+    every { amount } returns 42
+}
+
+// preferred: a real instance needs no stubbing at all
+val money = Money(amount = 42)
+val wallet = mockk<Wallet>()
+
+wallet.spend(money)
+
+// value equality holds inside verification blocks
+verify { wallet.spend(Money(amount = 42)) }
+```
+
+If a test only depends on the value carried by a value class, construct the instance: mocking it hides what the test actually needs and breaks value-based `equals` expectations.
+
+#### Don't copy-paste stubbing and verification blocks
+
+Duplicating the same `every { ... }` or `verify { ... }` lines across many tests makes the suite brittle: when a production signature changes, every copy has to be updated in lockstep. As with the extraction patterns above, this is a judgment call rather than a rule: repeating a small block inline is often perfectly readable, and extraction starts to pay off once the same large block shows up in test after test. When it does, extract shared stubbing, verification and matcher blocks once and apply them wherever needed:
+
+```kotlin
+// the same stubbings copy-pasted in every test
+val car = mockk<Car> {
+    every { drive(Direction.NORTH) } returns Outcome.OK
+    every { door(DoorType.FRONT_LEFT).windowState() } returns WindowState.UP
+}
+```
+
+```kotlin
+// extracted once and applied to any Car mock
+val car = mockk<Car>(block = baseStubbings)
+```
+
 ## Matcher extensibility
 
 A very simple way to create new matchers is by attaching a function
@@ -1388,7 +1810,8 @@ To adjust parameters globally, you can specify settings in a configuration file.
 
 ### How to use:
 
-1. Create the configuration file at `src/test/resources/mockk.properties`.
+1. Create the configuration file at `src/test/resources/mockk.properties`
+   (on Android KMP with the new library DSL, see [Android KMP](#android-kmp-androidhosttest-source-set) below).
 2. Add any of the following configuration options:
 
 ```properties
@@ -1402,21 +1825,23 @@ failOnSetBackingFieldException=true|false
 
 # Restricted Mocking Configuration (see Restricted Mocking section below)
 mockk.restrictedClasses=com.example.MyClass,com.example.AnotherClass
+mockk.restrictedClassAnnotations=com.example.DoNotMock
 mockk.throwExceptionOnBadMock=true|false
 ```
 
 ### Configuration Options
 
-| **Property**                    | **Description**                                                                                 | **Default Value** |
-|---------------------------------|-------------------------------------------------------------------------------------------------|-------------------|
-| `relaxed`                       | Enable relaxed mocking globally                                                                 | `false`           |
-| `relaxUnitFun`                  | Enable relaxed mocking for Unit-returning functions                                             | `false`           |
-| `recordPrivateCalls`            | Record private calls for verification                                                           | `false`           |
-| `stackTracesOnVerify`           | Show stack traces on verification failures                                                      | `true`            |
-| `stackTracesAlignment`          | Align stack traces to `left` or `center`                                                        | `center`          |
-| `failOnSetBackingFieldException`| Fail tests if backing field cannot be set                                                       | `false`           |
-| `mockk.restrictedClasses`       | Add fully qualified names of classes to restrict from mocking (comma-separated)                 | N/A               |
-| `mockk.throwExceptionOnBadMock` | Throw exception when mocking restricted classes (`true`), or log warning only (`false`)         | `false`           |
+| **Property**                       | **Description**                                                                             | **Default Value** |
+|------------------------------------|---------------------------------------------------------------------------------------------|-------------------|
+| `relaxed`                          | Enable relaxed mocking globally                                                             | `false`           |
+| `relaxUnitFun`                     | Enable relaxed mocking for Unit-returning functions                                         | `false`           |
+| `recordPrivateCalls`               | Record private calls for verification                                                       | `false`           |
+| `stackTracesOnVerify`              | Show stack traces on verification failures                                                  | `true`            |
+| `stackTracesAlignment`             | Align stack traces to `left` or `center`                                                    | `center`          |
+| `failOnSetBackingFieldException`   | Fail tests if backing field cannot be set                                                   | `false`           |
+| `mockk.restrictedClasses`          | Add fully qualified names of classes to restrict from mocking (comma-separated)             | N/A               |
+| `mockk.restrictedClassAnnotations` | Add fully qualified names of annotations that restrict a class from mocking (comma-separated) | N/A            |
+| `mockk.throwExceptionOnBadMock`    | Throw exception when mocking restricted classes (`true`), or log warning only (`false`)     | `false`           |
 
 **Notes:**
 * `stackTracesAlignment` determines whether to align the stack traces to the center (default),
@@ -1433,6 +1858,48 @@ src/test/resources/io/mockk/settings.properties
 ```
 
 If both files exist, `mockk.properties` takes precedence. The legacy location is deprecated and will be removed in a future version.
+
+### Android KMP (androidHostTest source set)
+
+If you use the new Android KMP library DSL (`withHostTest {}`, AGP 9+), the shared
+`src/test` source set is **not** on the host-test classpath. A configuration file placed
+at `src/test/resources/mockk.properties` is then not found, and global settings such as
+`relaxUnitFun=true` do not apply (MockK throws for unstubbed Unit-returning calls).
+
+Put the configuration file inside the host-test source set instead:
+
+```
+src/androidHostTest/resources/mockk.properties
+```
+
+and use MockK 1.14.9 or later — that is the first version which reads
+`mockk.properties` ([#1474](https://github.com/mockk/mockk/pull/1474)); earlier versions
+only read the legacy `io/mockk/settings.properties` location.
+
+Combinations verified in [#1504](https://github.com/mockk/mockk/issues/1504)
+(Kotlin 2.3.0, AGP 9.0.0, `withHostTest {}`, calling an unstubbed Unit function on
+`mockk<Foo>()` with `relaxUnitFun=true`):
+
+| MockK   | Configuration file location | Result |
+|---------|--------------------------------------------------------------|---------------------------------------|
+| 1.14.7  | `src/test/resources/mockk.properties`                        | not on the classpath, throws          |
+| 1.14.7  | `src/androidHostTest/resources/mockk.properties`             | on the classpath but ignored, throws  |
+| 1.14.7  | `src/androidHostTest/resources/io/mockk/settings.properties` | passes                                |
+| 1.14.11 | `src/test/resources/mockk.properties`                        | not on the classpath, throws          |
+| 1.14.11 | `src/androidHostTest/resources/mockk.properties`             | passes                                |
+
+### Configuration lifetime
+
+The default loader reads these files once, when configuration is first needed, and
+keeps the result for the lifetime of the classloader that loaded MockK's
+`UnifiedPropertiesLoader`. Later file edits are not picked up. If neither file
+exists on the first lookup, adding one later does not change the cached result.
+A failed read is not cached and can be retried.
+
+Each caller receives its own settings copy. Changing settings through
+`MockKSettings` does not change the cached file contents. System-property overrides
+for restricted mocking are still read when each configuration is created, and an
+explicit custom `PropertiesLoader` is still called for each configuration.
 
 ## DSL tables
 
@@ -1456,6 +1923,8 @@ Here are a few tables to help you master the DSL.
 | `coVerifyOrder`           | starts a verification block that checks the order for coroutines                                           |
 | `verifySequence`          | starts a verification block that checks whether all calls were made in a specified sequence                |
 | `coVerifySequence`        | starts a verification block that checks whether all calls were made in a specified sequence for coroutines |
+| `verifyAny`               | starts a verification block that checks the total number of calls matching any of the declared patterns    |
+| `coVerifyAny`             | starts a verification block that checks the number of calls matching any declared pattern for coroutines   |
 | `excludeRecords`          | exclude some calls from being recorded                                                                     |
 | `confirmVerified`         | confirms that all recorded calls were verified                                                             |
 | `checkUnnecessaryStub`    | confirms that all recorded calls are used at least once                                                    |
@@ -1530,6 +1999,40 @@ A few special matchers available in verification mode only:
 | `withNullableArg { code }`   | matches any nullable value and allows to execute some code           |
 | `coWithArg { code }`         | matches any value and allows to execute some coroutine code          |
 | `coWithNullableArg { code }` | matches any nullable value and allows to execute some coroutine code |
+
+#### Generic arguments and type inference
+
+When a method's arguments share a generic type, Kotlin can report
+`Cannot use 'Nothing' as reified type parameter` if a matcher uses a
+star-projected type. For example:
+
+```kotlin
+import java.util.function.Function
+
+class Box<T>(val value: T)
+
+interface Processor {
+    fun <T> run(source: Box<T>, fallback: Function<Throwable, Box<T>>): Box<T>
+}
+
+val processor = mockk<Processor>()
+
+// Does not compile: the second matcher is inferred as Nothing.
+every { processor.run(ofType(Box::class), ofType()) } answers { firstArg() }
+```
+
+`Box::class` gives the first matcher a star-projected `Box<*>` type. In this
+signature, Kotlin then cannot infer a usable type for the second matcher.
+Specify the first matcher's element type explicitly:
+
+```kotlin
+every { processor.run(ofType<Box<String>>(), ofType()) } answers { firstArg() }
+```
+
+Using `any<Box<String>>()` with `any()` for the second argument also works.
+Changing only the second matcher to `any()` does not resolve this example.
+These type arguments guide compilation; the matchers do not check erased generic
+arguments at runtime. See [#555](https://github.com/mockk/mockk/issues/555).
 
 ### Validators
 
@@ -1687,6 +2190,42 @@ To strictly prevent mocking restricted classes, explicitly set:
 mockk.throwExceptionOnBadMock=true
 ```
 
+### Annotation-based Restricted Mocking
+
+Instead of listing every restricted class, you can restrict classes by the annotations they carry.
+This scales better in large projects: the restriction becomes self-documenting at the class itself and
+no central list of class names needs to be maintained.
+
+Add the fully qualified names of the annotations to your [configuration file](#configuration-file):
+
+```properties
+# Annotations that restrict a class from being mocked (fully qualified names, separated by commas)
+mockk.restrictedClassAnnotations=com.example.DoNotMock
+
+# Whether to throw an exception when mocking restricted classes
+mockk.throwExceptionOnBadMock=true
+```
+
+Any class carrying at least one of the configured annotations is then restricted, alongside the
+classes listed via `mockk.restrictedClasses`:
+
+```kotlin
+@DoNotMock(reason = "com.example.FakeNetworkImplementation should be used for a more accurate representation of runtime behavior")
+interface MyNetworkAbstraction {
+  suspend fun doRequest(): Response
+}
+```
+
+You can define your own annotation for this, or re-use an existing one from a library
+(such as [ErrorProne's `@DoNotMock`](https://errorprone.info/api/releases/2.3.4/constant-values.html)) that your
+project already has on the production classpath.
+
+⚠️ **Notes:**
+
+* The annotation must have runtime retention (`@Retention(AnnotationRetention.RUNTIME)`), otherwise MockK cannot see it.
+* Annotations are matched on the class being mocked. If the annotation type is marked as `@Inherited`,
+  subclasses of an annotated class are restricted as well.
+
 ### Configure Restricted Mocking with System Properties
 
 You can also configure
@@ -1715,22 +2254,40 @@ Then:
 ./gradlew -Dmockk.throwExceptionOnBadMock=true :modules:name:test
 ```
 
+With the same forwarding configuration, you can also set
+`systemProp.mockk.throwExceptionOnBadMock=true` in the root project's `gradle.properties`.
+
 ### Configure Restricted Mocking with Gradle Properties
 
-You can add the property to your `gradle.properties` file:
-```properties
-systemProp.mockk.throwExceptionOnBadMock=true
-```
-Then in your terminal:
+Alternatively, use a Gradle project property in the root project's `gradle.properties`:
 
+```properties
+mockk.throwExceptionOnBadMock=true
 ```
+
+Gradle runs tests in a [separate JVM](https://docs.gradle.org/current/userguide/java_testing.html#sec:test_execution).
+Forward the property to that JVM in the `build.gradle.kts` of the project containing the tests:
+
+```kotlin
+tasks.withType<Test>().configureEach {
+    providers.gradleProperty("mockk.throwExceptionOnBadMock").orNull?.let { value ->
+        systemProperty("mockk.throwExceptionOnBadMock", value)
+    }
+}
+```
+
+In a multi-project build, apply this configuration in each module whose tests
+should use the setting, or through a shared convention plugin applied to those modules.
+
+You can also supply or override this project property with `-P`:
+
+```shell
 ./gradlew -Pmockk.throwExceptionOnBadMock=true :modules:name:test
 ```
 
-⚠️ **Note:**
-
-The `mockk.throwExceptionOnBadMock` that is set in `gradle.properties` or
-in your `build.gradle` will override the value that is set in `mockk.properties` file.
+The value forwarded to the test JVM overrides `mockk.properties`, including an
+explicit `false`. If the project property is absent, this configuration does not
+set a system property, preserving the `mockk.properties` fallback.
 
 ### Behavior When Mocking Restricted Classes
 
