@@ -83,7 +83,7 @@ internal open class BaseAdvice(
 
         /**
          * State of a proxy that is currently being instantiated through its real default
-         * constructor, held on a thread local owned by [BaseAdvice] itself (#1288).
+         * constructor on [thread] (#1288). The state is owned by [BaseAdvice] itself.
          *
          * It cannot live in a separate object: [isMock] is reachable from the mockk-advised
          * `java.lang.Object.equals`, because mocking any class instruments its whole superclass
@@ -96,11 +96,30 @@ internal open class BaseAdvice(
          * already initialized on this path.
          */
         private class ConstructingState(
+            val thread: Thread,
             val cls: Class<*>,
             val handler: MockKInvocationHandler,
         )
 
-        private val constructing = ThreadLocal<ConstructingState?>()
+        /**
+         * The construction windows open right now on any thread, oldest first.
+         *
+         * This is deliberately not a `ThreadLocal`. [isMock] and [constructingHandlerFor] run in the
+         * advice of every instrumented method, including `Object.equals` and, once a test makes
+         * MockK instrument `java.lang.Thread` (recording a call that returns `Thread` builds a
+         * temporary `Thread` mock), the methods of `Thread` itself. On recent JDKs
+         * `ThreadLocal.get` reads the map through the instance method `Thread.threadLocals()`, so a
+         * `ThreadLocal` read here re-entered this advice from that method and recursed until the
+         * stack overflowed, on every thread in the JVM.
+         *
+         * An array matched by identity against [Thread.currentThread] (a native method, so never
+         * advised) calls nothing that can be instrumented. Windows are short and rare, so the array
+         * is almost always empty and the lookup is a single volatile read.
+         */
+        @Volatile
+        private var constructingStates: Array<ConstructingState> = emptyArray()
+
+        private val constructingStatesLock = Any()
 
         fun <T : Any> duringConstructing(
             cls: Class<*>,
@@ -111,17 +130,51 @@ internal open class BaseAdvice(
                 return block()
             }
 
-            val previous = constructing.get()
-            constructing.set(ConstructingState(cls, handler))
+            val state = ConstructingState(Thread.currentThread(), cls, handler)
+            synchronized(constructingStatesLock) {
+                constructingStates = constructingStates + state
+            }
             return try {
                 block()
             } finally {
-                constructing.set(previous)
+                synchronized(constructingStatesLock) {
+                    constructingStates = constructingStates.withoutLast(state)
+                }
             }
         }
 
+        /** The newest construction window open on the current thread, if any. */
+        private fun currentConstructingState(): ConstructingState? {
+            val states = constructingStates
+            if (states.isEmpty()) {
+                return null
+            }
+            val thread = Thread.currentThread()
+            var i = states.size - 1
+            while (i >= 0) {
+                val state = states[i]
+                if (state.thread === thread) {
+                    return state
+                }
+                i--
+            }
+            return null
+        }
+
+        /** This array without [state], found by identity so no advised `equals` runs. */
+        private fun Array<ConstructingState>.withoutLast(state: ConstructingState): Array<ConstructingState> {
+            var index = size - 1
+            while (index >= 0 && this[index] !== state) {
+                index--
+            }
+            if (index < 0) {
+                return this
+            }
+            return copyOfRange(0, index) + copyOfRange(index + 1, size)
+        }
+
         fun constructingMatches(self: Any?): Boolean {
-            val state = constructing.get() ?: return false
+            val state = currentConstructingState() ?: return false
             return self != null && state.cls.isInstance(self)
         }
 
@@ -129,13 +182,14 @@ internal open class BaseAdvice(
             self: Any?,
             method: Method?,
         ): MockKInvocationHandler? {
-            if (!constructingMatches(self)) {
+            val state = currentConstructingState() ?: return null
+            if (self == null || !state.cls.isInstance(self)) {
                 return null
             }
             if (method == null || method.declaringClass === Object::class.java) {
                 return null
             }
-            return constructing.get()!!.handler
+            return state.handler
         }
     }
 }
