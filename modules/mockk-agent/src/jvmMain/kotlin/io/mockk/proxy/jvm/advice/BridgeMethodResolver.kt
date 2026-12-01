@@ -45,6 +45,12 @@ internal object BridgeMethodResolver {
                 bridgeType.objectType.isAssignableFrom(type.objectType)
             }
 
+    /** Whether [method] can be invoked with [arguments] without a cast or unboxing failure. */
+    fun acceptsArguments(
+        method: Method,
+        arguments: Array<Any?>,
+    ): Boolean = method.accepts(arguments)
+
     private fun Method.accepts(arguments: Array<Any?>): Boolean =
         parameterTypes.size == arguments.size &&
             parameterTypes.zip(arguments).all { (type, argument) ->

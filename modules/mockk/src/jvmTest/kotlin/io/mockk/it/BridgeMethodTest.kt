@@ -2,11 +2,13 @@ package io.mockk.it
 
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.spyk
 import io.mockk.verify
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -50,6 +52,18 @@ class BridgeMethodTest {
     class Square : (Int) -> Int {
         override fun invoke(value: Int): Int = value * value
     }
+
+    open class Request {
+        open fun withListener(listener: String): Request = this
+    }
+
+    abstract class CovariantRequest : Request() {
+        override fun withListener(listener: String): CovariantRequest = this
+    }
+
+    abstract class SubclassOfCovariantRequest : CovariantRequest()
+
+    abstract class AbstractStringSink : Sink<String>
 
     @Test
     fun stubbedCovariantFinalPropertyIsReturnedThroughSupertype() {
@@ -129,5 +143,40 @@ class BridgeMethodTest {
 
         assertTrue(untyped.accept("stubbed"))
         assertFailsWith<ClassCastException> { untyped.accept(1) }
+    }
+
+    @Test
+    fun abstractMockStubOfCovariantOverrideAnswersCallThroughSupertype() {
+        val listener = slot<String>()
+        val mock = mockk<CovariantRequest>()
+        every { mock.withListener(capture(listener)) } returns mock
+
+        assertSame(mock, (mock as Request).withListener("a"))
+        assertEquals("a", listener.captured)
+    }
+
+    @Test
+    fun abstractMockCallThroughSupertypeIsVerifiedAgainstCovariantOverride() {
+        val mock = mockk<CovariantRequest>(relaxed = true)
+
+        (mock as Request).withListener("a")
+
+        verify(exactly = 1) { mock.withListener("a") }
+    }
+
+    @Test
+    fun abstractMockOfSubclassAnswersCallThroughBridgeDeclaredInSuperclass() {
+        val mock = mockk<SubclassOfCovariantRequest>(relaxed = true)
+        every { mock.withListener("a") } returns mock
+
+        assertSame(mock, (mock as Request).withListener("a"))
+    }
+
+    @Test
+    fun abstractMockStubOfGenericInterfaceMethodAnswersCallThroughInterface() {
+        val mock = mockk<AbstractStringSink>()
+        every { mock.accept("a") } returns true
+
+        assertTrue((mock as Sink<String>).accept("a"))
     }
 }

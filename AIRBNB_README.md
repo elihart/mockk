@@ -54,7 +54,13 @@ The patches are tagged `[airbnb] U<N>:` in commit subjects. Numbering is kept fr
 | U8 | `JvmMockKAgentFactory` state JVM-singleton | Each gateway used to register its own `InliningClassTransformer`. With multiple transformers in the chain, the last `@OnMethodExit` advice overwrites the earlier ones, routing static-mock dispatch through the wrong factory's `staticHandlers` map. Symptom: `MockKException: Missing mocked calls`. Fix: lift transformer + handler-map into a JVM-wide singleton on the parent-loaded `JvmMockKAgentFactory` class. |
 | U9 | `JvmStaticMockFactory.staticMockk` re-registers stub + handler unconditionally | When `refCnt[X] > 0` from a prior gateway's call, the install body would `return` early, leaving `staticHandlers[X]` pointing at the prior gateway's handler. Subsequent `every { ... }` calls route to the wrong recorder. Fix: always re-run the install body; spec-map's `sameTransforms == true` skips the actual STW retransform. |
 
-These are latent bugs in stock MockK that fire reliably under Robolectric multi-classloader
+### Correctness: regressions in upstream `1.14.13`
+
+| ID | Patch | Why it's needed |
+|---|---|---|
+| U10 | Subclass proxies record calls through a supertype signature against the covariant override | Upstream #1093 keys subclass-proxy method graphs by return type, so a covariant override (`RequestV2.withListener(): RequestV2` over `Request.withListener(): Request`) no longer shares a node with the supertype signature. The generated proxy overrides both, and a call through a `Request` reference is recorded against `Request.withListener`, missing `every { mock.withListener(...) }`. Symptom: stubs and verifications on `mockk<AbstractClass>()` silently don't apply to production code that calls through the supertype. Fix: `SubclassProxyBridgeResolver` maps such calls to the method the class's bridge forwards to, the same rule upstream's inline advice uses. Regression tests in `BridgeMethodTest`. Should be filed upstream. |
+
+U8 and U9 are latent bugs in stock MockK that fire reliably under Robolectric multi-classloader
 workloads. Neither has been submitted upstream yet; both lack a regression test.
 
 ### Dropped when moving from `1.14.9` to `1.14.13`
