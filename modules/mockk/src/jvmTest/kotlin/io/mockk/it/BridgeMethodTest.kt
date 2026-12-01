@@ -65,6 +65,20 @@ class BridgeMethodTest {
 
     abstract class AbstractStringSink : Sink<String>
 
+    interface Listing {
+        val id: String
+    }
+
+    interface FeedListing : Listing
+
+    interface ResultFields {
+        val listing: Listing?
+    }
+
+    interface FeedResult : ResultFields {
+        override val listing: FeedListing?
+    }
+
     @Test
     fun stubbedCovariantFinalPropertyIsReturnedThroughSupertype() {
         val mock = mockk<FinalIntSource>()
@@ -178,5 +192,22 @@ class BridgeMethodTest {
         every { mock.accept("a") } returns true
 
         assertTrue((mock as Sink<String>).accept("a"))
+    }
+
+    @Test
+    fun interfaceMockStubOfNarrowedPropertyAnswersCallThroughSuperinterface() {
+        val listing = mockk<FeedListing>()
+        val mock = mockk<FeedResult>(relaxed = true)
+        every { mock.listing } returns listing
+
+        assertSame(listing, (mock as ResultFields).listing)
+    }
+
+    @Test
+    fun interfaceMockNullStubOfNarrowedPropertyAnswersCallThroughSuperinterface() {
+        val mock = mockk<FeedResult>(relaxed = true)
+        every { mock.listing } returns null
+
+        assertEquals(null, (mock as ResultFields).listing)
     }
 }
